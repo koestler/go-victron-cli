@@ -1,0 +1,27 @@
+name: go-victron-cli
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: utils
+priority: optional
+maintainer: Lorenz Koestler <lorenz@koestler.ch>
+homepage: https://github.com/koestler/go-victron-cli
+license: MIT
+description: |
+  Simple command line tool to test and play around with the go-victron
+  library (Victron Energy VE.Direct and BLE). For debugging only.
+deb:
+  compression: xz
+contents:
+  - src: dist/${ARCH}/go-victron-cli
+    dst: /usr/bin/go-victron-cli
+    file_info:
+      mode: 0755
+  - src: LICENSE
+    dst: /usr/share/doc/go-victron-cli/copyright
+    file_info:
+      mode: 0644
+  - src: dist/changelog.gz
+    dst: /usr/share/doc/go-victron-cli/changelog.gz
+    file_info:
+      mode: 0644
