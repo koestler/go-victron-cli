@@ -1,4 +1,4 @@
 # Changelog
 
-## Unreleased
-- Initial release: the `vecli` debug tool moved here from github.com/koestler/go-victron.
+## 0.1.0
+- Initial release
