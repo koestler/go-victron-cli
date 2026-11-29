@@ -3,9 +3,12 @@ package cmd
 import (
 	"context"
 	"fmt"
+
 	"github.com/koestler/go-victron/vedirect"
 	"github.com/koestler/go-victron/vedirectapi"
 	"github.com/spf13/cobra"
+	"github.com/tarm/serial"
+
 	"log"
 	"time"
 )
@@ -48,7 +51,7 @@ func runVedirect(cmd *cobra.Command, args []string) {
 	}
 
 	time0 := time.Now()
-	api, err := vedirectapi.NewSerialRegisterApi(cmd.Flag("device").Value.String(), vdConfig)
+	api, err := newSerialRegisterApi(cmd.Flag("device").Value.String(), vdConfig)
 	if err != nil {
 		fmt.Printf("error creating api: %s\n", err)
 		return
@@ -78,5 +81,21 @@ func runVedirect(cmd *cobra.Command, args []string) {
 	// output list
 	for _, l := range list {
 		fmt.Println(l)
+	}
+}
+
+// newSerialRegisterApi opens the given serial device, creates a new RegisterApi instance,
+// and tries to connect to the device over a serial connection.
+func newSerialRegisterApi(serialDevice string, vdConfig vedirect.Config) (*vedirectapi.RegisterApi, error) {
+	serialConfig := serial.Config{
+		Name:        serialDevice,
+		Baud:        19200,
+		ReadTimeout: time.Millisecond * 200,
+	}
+
+	if ioHandle, err := serial.OpenPort(&serialConfig); err != nil {
+		return nil, fmt.Errorf("cannot open port %s: %w", serialDevice, err)
+	} else {
+		return vedirectapi.NewRegisterApi(ioHandle, vdConfig)
 	}
 }
