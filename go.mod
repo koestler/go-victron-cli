@@ -1,6 +1,6 @@
 module github.com/koestler/go-victron-cli
 
-go 1.26.0
+go 1.27
 
 require (
 	github.com/go-ble/ble v0.0.0-20240122180141-8c5522f54333

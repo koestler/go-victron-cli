@@ -2,8 +2,11 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/signal"
 	"syscall"
@@ -153,7 +156,10 @@ func runDecode(cmd *cobra.Command, args []string) {
 					fmt.Printf("- %s\n", r)
 				}
 			} else {
-				j, err := json.MarshalIndent(registers, "", "  ")
+				j, err := json.Marshal(registers,
+					jsontext.WithIndent("  "),
+					json.WithMarshalers(nonFiniteAsNull),
+				)
 				if err != nil {
 					fmt.Println("error encoding record:", err)
 					return
@@ -169,3 +175,19 @@ func runDecode(cmd *cobra.Command, args []string) {
 	waitForSignalOrAdapter(a)
 	cancel()
 }
+
+// nonFiniteAsNull encodes NaN and ±Inf as JSON null, since JSON cannot represent them.
+var nonFiniteAsNull = json.JoinMarshalers(
+	json.MarshalToFunc(func(enc *jsontext.Encoder, f float64) error {
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return enc.WriteToken(jsontext.Null)
+		}
+		return errors.ErrUnsupported
+	}),
+	json.MarshalToFunc(func(enc *jsontext.Encoder, f float32) error {
+		if math.IsNaN(float64(f)) || math.IsInf(float64(f), 0) {
+			return enc.WriteToken(jsontext.Null)
+		}
+		return errors.ErrUnsupported
+	}),
+)
