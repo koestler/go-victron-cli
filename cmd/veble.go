@@ -4,21 +4,24 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/koestler/go-victron/vebleapi"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/koestler/go-victron-cli/internal/vebleapi"
 	"github.com/koestler/go-victron/veblerecord"
 	"github.com/koestler/go-victron/veconst"
 	"github.com/koestler/go-victron/velog"
 	"github.com/spf13/cobra"
-	"os"
-	"os/signal"
-	"syscall"
 )
 
 // vebleCmd defines the command to access BLE devices
 var vebleCmd = &cobra.Command{
 	Use:   "veble",
 	Short: "Interact with Victron devices over bluetooth.",
-	Long:  "Can list Victron received devices and decrypt messages given the mac and decryption key.",
+	Long: `Can list Victron received devices and decrypt messages given the mac and decryption key.
+On Linux, the hci0 device is accessed directly using a raw HCI socket. This requires root or the
+CAP_NET_RAW and CAP_NET_ADMIN capabilities and takes exclusive control of the adapter (bluetoothd loses access while running).`,
 }
 
 func init() {
@@ -40,7 +43,8 @@ var decodeCmd = &cobra.Command{
 	Use:   "decode",
 	Short: "Decode all message from a specific Victron devices.",
 	Long: `Decrypt and decode all messages from a specific Victron devices given their MAC address and encryption key.
-Supply arguments in the form MAC=KEY as shown in the Victron Energy App. E.g. e675a31ea872=713f401f0b05beb18ec0937768162e4e`,
+Supply arguments in the form MAC=KEY as shown in the Victron Energy App. E.g. e675a31ea872=713f401f0b05beb18ec0937768162e4e
+Instead of the MAC address, the advertised device name can be used.`,
 	Args: cobra.MinimumNArgs(1),
 	Run:  runDecode,
 }
@@ -65,18 +69,36 @@ func runScan(cmd *cobra.Command, _ []string) {
 	}
 	defer a.Close()
 
+	seen := make(map[string]struct{})
 	defaultListener := a.RegisterDefaultListener()
 	defer defaultListener.End()
 	go func() {
 		for p := range defaultListener.Drain() {
+			// print each device once; again if its name becomes known later
+			k := p.Address() + "/" + p.Name()
+			if _, ok := seen[k]; ok {
+				continue
+			}
+			seen[k] = struct{}{}
 			fmt.Printf("discovered : address=%s, RSSI=%d, name=%s\n", p.Address(), p.RSSI(), p.Name())
 		}
 	}()
 
 	fmt.Println("Scanning for Victron devices. Press ctrl+c to abort...")
+	waitForSignalOrAdapter(a)
+}
+
+// waitForSignalOrAdapter blocks until SIGINT / SIGTERM is received or the adapter stops scanning.
+func waitForSignalOrAdapter(a *vebleapi.Adapter) {
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, syscall.SIGINT, syscall.SIGTERM)
-	<-done
+	select {
+	case <-done:
+	case <-a.Done():
+		if err := a.Err(); err != nil {
+			fmt.Println("error while scanning:", err)
+		}
+	}
 }
 
 func runDecode(cmd *cobra.Command, args []string) {
@@ -102,7 +124,7 @@ func runDecode(cmd *cobra.Command, args []string) {
 				continue
 			}
 			seen[p.Address()] = struct{}{}
-			fmt.Printf("discovered : address=%s, RSSI=%d, name=%s\n", p.Address(), p.RSSI(), p.Name())
+			fmt.Printf("discovered unconfigured device: address=%s, RSSI=%d, name=%s\n", p.Address(), p.RSSI(), p.Name())
 		}
 	}()
 
@@ -138,12 +160,12 @@ func runDecode(cmd *cobra.Command, args []string) {
 				}
 				fmt.Println(string(j))
 			}
+		}, func(err error) {
+			fmt.Println("error:", err)
 		})
 	}
 
 	fmt.Println("Showing received packets. Press ctrl+c to abort...")
-	done := make(chan os.Signal, 1)
-	signal.Notify(done, syscall.SIGINT, syscall.SIGTERM)
-	<-done
+	waitForSignalOrAdapter(a)
 	cancel()
 }
