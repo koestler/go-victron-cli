@@ -1,30 +1,27 @@
 module github.com/koestler/go-victron-cli
 
-go 1.26.0
+go 1.27
 
 require (
-	github.com/koestler/go-victron v0.4.1-0.20261122212916-4b1f92279797
+	github.com/go-ble/ble v0.0.0-20240122180141-8c5522f54333
+	github.com/koestler/go-victron v0.6.0
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	github.com/tarm/serial v0.0.0-20180830185346-98f6abe2eb07
 )
 
 require (
-	github.com/go-ole/go-ole v1.3.0 // indirect
-	github.com/godbus/dbus/v5 v5.2.4 // indirect
+	github.com/JuulLabs-OSS/cbgo v0.0.1 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
-	github.com/koestler/go-list v1.1.0 // indirect
-	github.com/saltosystems/winrt-go v0.0.0-20261016124014-b298124d7472 // indirect
-	github.com/sirupsen/logrus v1.10.2 // indirect
-	github.com/soypat/cyw43439 v0.2.0 // indirect
-	github.com/soypat/lneto v0.4.0 // indirect
-	github.com/soypat/seqs v0.0.0-20260125140838-2c1c6b1bd69e // indirect
+	github.com/konsorten/go-windows-terminal-sequences v1.0.1 // indirect
+	github.com/mattn/go-colorable v0.1.6 // indirect
+	github.com/mattn/go-isatty v0.0.12 // indirect
+	github.com/mgutz/ansi v0.0.0-20170206155736-9520e82c474b // indirect
+	github.com/mgutz/logxi v0.0.0-20161027140823-aebf8a7d67ab // indirect
+	github.com/pkg/errors v0.8.1 // indirect
+	github.com/raff/goble v0.0.0-20190909174656-72afc67d6a99 // indirect
+	github.com/sirupsen/logrus v1.5.0 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
-	github.com/tinygo-org/cbgo v0.1.0 // indirect
-	github.com/tinygo-org/pio v0.3.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/exp v0.0.0-20261121134650-e1094eeca1b5 // indirect
 	golang.org/x/sys v0.50.0 // indirect
-	tinygo.org/x/bluetooth v0.17.0 // indirect
-	tinygo.org/x/espradio v0.5.0 // indirect
 )

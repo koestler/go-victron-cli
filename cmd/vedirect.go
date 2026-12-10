@@ -51,7 +51,7 @@ func runVedirect(cmd *cobra.Command, args []string) {
 	}
 
 	time0 := time.Now()
-	api, err := newSerialRegisterApi(cmd.Flag("device").Value.String(), vdConfig)
+	api, err := newSerialRegisterApi(cmd.Context(), cmd.Flag("device").Value.String(), vdConfig)
 	if err != nil {
 		fmt.Printf("error creating api: %s\n", err)
 		return
@@ -86,16 +86,16 @@ func runVedirect(cmd *cobra.Command, args []string) {
 
 // newSerialRegisterApi opens the given serial device, creates a new RegisterApi instance,
 // and tries to connect to the device over a serial connection.
-func newSerialRegisterApi(serialDevice string, vdConfig vedirect.Config) (*vedirectapi.RegisterApi, error) {
+func newSerialRegisterApi(ctx context.Context, serialDevice string, vdConfig vedirect.Config) (*vedirectapi.RegisterApi, error) {
 	serialConfig := serial.Config{
 		Name:        serialDevice,
 		Baud:        19200,
 		ReadTimeout: time.Millisecond * 200,
 	}
 
-	if ioHandle, err := serial.OpenPort(&serialConfig); err != nil {
+	ioHandle, err := serial.OpenPort(&serialConfig)
+	if err != nil {
 		return nil, fmt.Errorf("cannot open port %s: %w", serialDevice, err)
-	} else {
-		return vedirectapi.NewRegisterApi(ioHandle, vdConfig)
 	}
+	return vedirectapi.NewRegisterApi(ctx, ioHandle, vdConfig)
 }
