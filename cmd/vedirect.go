@@ -1,11 +1,10 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 
+	"github.com/koestler/go-victron/registerapi"
 	"github.com/koestler/go-victron/vedirect"
-	"github.com/koestler/go-victron/vedirectapi"
 	"github.com/spf13/cobra"
 	"github.com/tarm/serial"
 
@@ -34,38 +33,47 @@ func init() {
 }
 
 func runVedirect(cmd *cobra.Command, args []string) {
-	var vdConfig vedirect.Config
+	cfg := registerapi.DefaultVedirectConfig()
 
 	if verbose, err := cmd.Flags().GetBool("verbose"); err == nil && verbose {
-		vdConfig.DebugLogger = log.Default()
+		cfg.Vedirect.DebugLogger = log.Default()
 	}
 
 	if ioLog, err := cmd.Flags().GetString("io-log"); err == nil && ioLog != "" {
-		fl, err := vedirectapi.NewFileLogger(ioLog)
+		fl, err := vedirect.NewFileLogger(ioLog)
 		if err != nil {
 			fmt.Printf("error creating io log file: %s\n", err)
 			return
 		}
 		defer fl.Close() //nolint:errcheck
-		vdConfig.IoLogger = fl
+		cfg.Vedirect.IoLogger = fl
 	}
 
 	time0 := time.Now()
-	api, err := newSerialRegisterApi(cmd.Context(), cmd.Flag("device").Value.String(), vdConfig)
+	serialDevice := cmd.Flag("device").Value.String()
+	port, err := serial.OpenPort(&serial.Config{
+		Name:        serialDevice,
+		Baud:        vedirect.BaudRate,
+		ReadTimeout: vedirect.ReadTimeout,
+	})
 	if err != nil {
-		fmt.Printf("error creating api: %s\n", err)
+		fmt.Printf("error opening port %s: %s\n", serialDevice, err)
 		return
 	}
-	defer api.Close() //nolint:errcheck
+	defer port.Close() //nolint:errcheck
+
+	device, err := registerapi.NewVedirect(cfg, port)
+	if err != nil {
+		fmt.Printf("error creating device: %s\n", err)
+		return
+	}
 
 	time1 := time.Now()
 
-	var values vedirectapi.RegisterValues
-	if rv, err := api.ReadAllRegisters(context.Background()); err != nil {
+	values, err := device.FetchAll(cmd.Context())
+	if err != nil {
 		fmt.Printf("error fetching registers: %s\n", err)
 		return
-	} else {
-		values = rv
 	}
 
 	time2 := time.Now()
@@ -78,24 +86,7 @@ func runVedirect(cmd *cobra.Command, args []string) {
 		time2.Sub(time1),
 	)
 
-	// output list
 	for _, l := range list {
 		fmt.Println(l)
 	}
-}
-
-// newSerialRegisterApi opens the given serial device, creates a new RegisterApi instance,
-// and tries to connect to the device over a serial connection.
-func newSerialRegisterApi(ctx context.Context, serialDevice string, vdConfig vedirect.Config) (*vedirectapi.RegisterApi, error) {
-	serialConfig := serial.Config{
-		Name:        serialDevice,
-		Baud:        19200,
-		ReadTimeout: time.Millisecond * 200,
-	}
-
-	ioHandle, err := serial.OpenPort(&serialConfig)
-	if err != nil {
-		return nil, fmt.Errorf("cannot open port %s: %w", serialDevice, err)
-	}
-	return vedirectapi.NewRegisterApi(ctx, ioHandle, vdConfig)
 }
