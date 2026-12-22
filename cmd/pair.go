@@ -8,11 +8,11 @@ import (
 )
 
 type macKeyPair struct {
-	name string
-	key  []byte
+	address string
+	key     []byte
 }
 
-var pairMatcher = regexp.MustCompile(`^([0-9a-zA-Z\s\-]{1,32})=([0-9a-f]{32})$`)
+var pairMatcher = regexp.MustCompile(`^([0-9a-fA-F:\-]{12,17})=([0-9a-f]{32})$`)
 
 var errInvalidMacKeyPairFormat = errors.New("invalid mac key pair format")
 
@@ -23,10 +23,10 @@ func parseMacKeyPair(arg string) (p macKeyPair, err error) {
 	if m == nil {
 		return p, errInvalidMacKeyPairFormat
 	}
-	nameStr := m[1]
+	addressStr := m[1]
 	keyStr := m[2]
 
-	p.name = nameStr
+	p.address = addressStr
 	p.key, err = hex.DecodeString(keyStr)
 	if err != nil {
 		return p, err
