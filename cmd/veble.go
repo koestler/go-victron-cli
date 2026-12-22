@@ -2,8 +2,11 @@ package cmd
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/signal"
 	"sync"
@@ -14,6 +17,7 @@ import (
 	"github.com/koestler/go-victron/registerapi"
 	"github.com/koestler/go-victron/veble"
 	"github.com/koestler/go-victron/veblemux"
+	"github.com/koestler/go-victron/veblerecord"
 	"github.com/koestler/go-victron/velog"
 	"github.com/koestler/go-victron/veproduct"
 	"github.com/spf13/cobra"
@@ -32,6 +36,8 @@ CAP_NET_RAW and CAP_NET_ADMIN capabilities and takes exclusive control of the ad
 }
 
 func init() {
+	decodeCmd.Flags().BoolP("print-registers", "r", false, "Print registers instead of json.")
+
 	vebleCmd.AddCommand(scanCmd)
 	vebleCmd.AddCommand(decodeCmd)
 	rootCmd.AddCommand(vebleCmd)
@@ -48,7 +54,8 @@ var decodeCmd = &cobra.Command{
 	Use:   "decode",
 	Short: "Decode all message from a specific Victron devices.",
 	Long: `Decrypt and decode all messages from a specific Victron devices given their MAC address and encryption key.
-Supply arguments in the form MAC=KEY as shown in the Victron Energy App. E.g. e675a31ea872=713f401f0b05beb18ec0937768162e4e`,
+Supply arguments in the form MAC=KEY as shown in the Victron Energy App. E.g. e675a31ea872=713f401f0b05beb18ec0937768162e4e
+By default, the decoded records are printed as json. Use --print-registers to print the registers instead.`,
 	Args: cobra.MinimumNArgs(1),
 	Run:  runDecode,
 }
@@ -147,6 +154,7 @@ func printCtxError(ctx context.Context) {
 }
 
 func runDecode(cmd *cobra.Command, args []string) {
+	printRegisters, _ := cmd.Flags().GetBool("print-registers")
 	pairs := make([]macKeyPair, 0, len(args))
 	for _, arg := range args {
 		p, err := parseMacKeyPair(arg)
@@ -166,8 +174,13 @@ func runDecode(cmd *cobra.Command, args []string) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	devices := make([]*registerapi.BleDevice, 0, len(pairs))
+	run := make([]func() error, 0, len(pairs))
 	for _, p := range pairs {
+		if !printRegisters {
+			run = append(run, func() error { return streamJson(ctx, mux, p, getLogger(cmd)) })
+			continue
+		}
+
 		cfg := registerapi.DefaultBleConfig()
 		cfg.Address = p.address
 		cfg.EncryptionKey = p.key
@@ -180,17 +193,17 @@ func runDecode(cmd *cobra.Command, args []string) {
 			fmt.Printf("error creating device %s: %s\n", p.address, err)
 			os.Exit(2)
 		}
-		devices = append(devices, device)
+		run = append(run, func() error { return streamDevice(ctx, device, p.address) })
 	}
 
 	fmt.Println("Showing received packets. Press ctrl+c to abort...")
 
 	var wg sync.WaitGroup
-	for i, device := range devices {
+	for _, f := range run {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := streamDevice(ctx, device, pairs[i].address); err != nil {
+			if err := f(); err != nil {
 				cancel(err)
 			}
 		}()
@@ -251,3 +264,76 @@ func streamDevice(ctx context.Context, device *registerapi.BleDevice, address st
 		}
 	}
 }
+
+// streamJson prints every advertisement of the device as a json encoded record until ctx is done.
+// It decodes the advertisements itself since registerapi delivers single registers instead of records.
+func streamJson(ctx context.Context, mux *veblemux.Mux, p macKeyPair, logger velog.Logger) error {
+	ch, unsubscribe := mux.Subscribe(p.address)
+	defer unsubscribe()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case a, ok := <-ch:
+			if !ok {
+				return nil
+			}
+
+			record, err := decodeRecord(a.Advertisement, p.key, logger)
+			if err != nil {
+				// Victron devices also advertise other manufacturer data than instant readout frames
+				if errors.Is(err, veble.ErrInvalidPrefix) {
+					logger.Printf("ignoring advertisement from %s: %s", p.address, err)
+					continue
+				}
+				fmt.Printf("%s: error: %s\n", p.address, err)
+				continue
+			}
+
+			j, err := json.Marshal(record,
+				jsontext.WithIndent("  "),
+				json.WithMarshalers(nonFiniteAsNull),
+			)
+			if err != nil {
+				fmt.Printf("%s: error encoding record: %s\n", p.address, err)
+				continue
+			}
+			fmt.Printf("%s sent with RSSI=%d:\n%s\n", p.address, a.RSSI, j)
+		}
+	}
+}
+
+func decodeRecord(a veble.Advertisement, key []byte, logger velog.Logger) (any, error) {
+	ef, err := a.Decode(logger)
+	if err != nil {
+		return nil, fmt.Errorf("error decoding frame: %w", err)
+	}
+
+	df, err := veble.DecryptFrame(ef, key, logger)
+	if err != nil {
+		return nil, fmt.Errorf("error decrypting frame: %w", err)
+	}
+
+	record, err := veblerecord.Decode(df.RecordType, df.DecryptedBytes)
+	if err != nil {
+		return nil, fmt.Errorf("error decoding record: %w", err)
+	}
+	return record, nil
+}
+
+// nonFiniteAsNull encodes NaN and ±Inf as JSON null, since JSON cannot represent them.
+var nonFiniteAsNull = json.JoinMarshalers(
+	json.MarshalToFunc(func(enc *jsontext.Encoder, f float64) error {
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return enc.WriteToken(jsontext.Null)
+		}
+		return errors.ErrUnsupported
+	}),
+	json.MarshalToFunc(func(enc *jsontext.Encoder, f float32) error {
+		if math.IsNaN(float64(f)) || math.IsInf(float64(f), 0) {
+			return enc.WriteToken(jsontext.Null)
+		}
+		return errors.ErrUnsupported
+	}),
+)
