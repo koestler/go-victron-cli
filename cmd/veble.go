@@ -36,6 +36,9 @@ CAP_NET_RAW and CAP_NET_ADMIN capabilities and takes exclusive control of the ad
 }
 
 func init() {
+	scanCmd.Flags().BoolP("duplicates", "d", false, "Do not deduplicate: print every received advertisement, including its data.")
+	scanCmd.Flags().BoolP("all", "a", false, "Do not only look for Victron devices: print the advertisements of all devices.")
+
 	decodeCmd.Flags().BoolP("print-registers", "r", false, "Print registers instead of json.")
 
 	vebleCmd.AddCommand(scanCmd)
@@ -46,8 +49,10 @@ func init() {
 var scanCmd = &cobra.Command{
 	Use:   "scan",
 	Short: "Scan for Victron devices.",
-	Long:  "Scan for Victron devices and list them using the default bluetooth adapter.",
-	Run:   runScan,
+	Long: `Scan for Victron devices and list them using the default bluetooth adapter.
+Each device is listed once. With --duplicates, every received advertisement is printed, including its data, without
+any deduplication. With --all, the advertisements of all devices are printed, not only of Victron devices.`,
+	Run: runScan,
 }
 
 var decodeCmd = &cobra.Command{
@@ -71,21 +76,35 @@ func getLogger(cmd *cobra.Command) velog.Logger {
 	return velog.NoOpLogger{}
 }
 
+// scanOptions modifies how startScan feeds the advertisements.
+type scanOptions struct {
+	noDedup bool                      // disable the deduplication of the mux
+	handler func(veble.Advertisement) // if not nil, receives the raw advertisements of all devices instead of the mux
+}
+
 // startScan creates a mux fed by a new bluetooth adapter. The returned stop func releases both.
 // ctx is cancelled with the scan error if scanning stops by itself.
 func startScan(
 	cmd *cobra.Command,
+	opts scanOptions,
 ) (ctx context.Context, mux *veblemux.Mux, stop func(), err error) {
 	debugLogger := getLogger(cmd)
 
 	muxConfig := veblemux.DefaultConfig()
 	muxConfig.DebugLogger = debugLogger
+	if opts.noDedup {
+		muxConfig.DeduplicationTimeout = 0
+	}
 	mux, err = veblemux.New(muxConfig)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("error creating mux: %w", err)
 	}
 
-	adapter, err := vebleapi.NewDefaultAdapter(mux.Handle, debugLogger)
+	handler := mux.Handle
+	if opts.handler != nil {
+		handler = opts.handler
+	}
+	adapter, err := vebleapi.NewDefaultAdapter(handler, debugLogger)
 	if err != nil {
 		mux.Close()
 		return nil, nil, nil, fmt.Errorf("error creating adapter: %w", err)
@@ -114,19 +133,53 @@ func startScan(
 }
 
 func runScan(cmd *cobra.Command, _ []string) {
-	ctx, mux, stop, err := startScan(cmd)
+	duplicates, _ := cmd.Flags().GetBool("duplicates")
+	all, _ := cmd.Flags().GetBool("all")
+
+	// print each device once; again if its name becomes known later
+	seen := make(map[string]struct{})
+	var seenMu sync.Mutex
+	printAdvertisement := func(a veble.Advertisement) {
+		if !duplicates {
+			seenMu.Lock()
+			k := a.Address + "/" + a.Name
+			_, ok := seen[k]
+			seen[k] = struct{}{}
+			seenMu.Unlock()
+			if ok {
+				return
+			}
+		}
+		if duplicates || all {
+			fmt.Printf("discovered : address=%s, RSSI=%d, name=%s, data=%x\n", a.Address, a.RSSI, a.Name, a.ManufacturerData)
+		} else {
+			fmt.Printf("discovered : address=%s, RSSI=%d, name=%s\n", a.Address, a.RSSI, a.Name)
+		}
+	}
+
+	opts := scanOptions{noDedup: duplicates}
+	if all {
+		opts.handler = printAdvertisement
+	}
+	ctx, mux, stop, err := startScan(cmd, opts)
 	if err != nil {
 		fmt.Println(err)
 		os.Exit(2)
 	}
 	defer stop()
 
+	if all {
+		fmt.Println("Scanning for all bluetooth devices. Press ctrl+c to abort...")
+		<-ctx.Done()
+		printCtxError(ctx)
+		return
+	}
+
 	unmatched, unsubscribe := mux.Unmatched()
 	defer unsubscribe()
 
 	fmt.Println("Scanning for Victron devices. Press ctrl+c to abort...")
 
-	seen := make(map[string]struct{})
 	for {
 		select {
 		case <-ctx.Done():
@@ -136,13 +189,7 @@ func runScan(cmd *cobra.Command, _ []string) {
 			if !ok {
 				return
 			}
-			// print each device once; again if its name becomes known later
-			k := a.Address + "/" + a.Name
-			if _, ok := seen[k]; ok {
-				continue
-			}
-			seen[k] = struct{}{}
-			fmt.Printf("discovered : address=%s, RSSI=%d, name=%s\n", a.Address, a.RSSI, a.Name)
+			printAdvertisement(a.Advertisement)
 		}
 	}
 }
@@ -166,7 +213,7 @@ func runDecode(cmd *cobra.Command, args []string) {
 		pairs = append(pairs, p)
 	}
 
-	ctx, mux, stop, err := startScan(cmd)
+	ctx, mux, stop, err := startScan(cmd, scanOptions{})
 	if err != nil {
 		fmt.Println(err)
 		os.Exit(2)
