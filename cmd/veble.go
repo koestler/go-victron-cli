@@ -53,8 +53,9 @@ var scanCmd = &cobra.Command{
 var decodeCmd = &cobra.Command{
 	Use:   "decode MAC=KEY...",
 	Short: "Decode all message from a specific Victron devices.",
-	Long: `Decrypt and decode all messages from a specific Victron devices given their MAC address and encryption key.
+	Long: `Decrypt and decode all messages from a specific Victron devices given their address and encryption key.
 Supply arguments in the form MAC=KEY as shown in the Victron Energy App. E.g. e675a31ea872=713f401f0b05beb18ec0937768162e4e
+On macOS, CoreBluetooth hides MAC addresses; use the device UUID shown by "veble scan" (with or without dashes) instead of the MAC.
 By default, the decoded records are printed as json. Use --print-registers to print the registers instead.`,
 	Args: cobra.MinimumNArgs(1),
 	Run:  runDecode,

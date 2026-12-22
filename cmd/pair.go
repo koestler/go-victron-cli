@@ -12,7 +12,7 @@ type macKeyPair struct {
 	key     []byte
 }
 
-var pairMatcher = regexp.MustCompile(`^([0-9a-fA-F:\-]{12,17})=([0-9a-f]{32})$`)
+var pairMatcher = regexp.MustCompile(`^(` + addressPattern + `)=([0-9a-f]{32})$`)
 
 var errInvalidMacKeyPairFormat = errors.New("invalid mac key pair format")
 
