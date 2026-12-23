@@ -1,6 +1,6 @@
 //go:build !linux && !darwin
 
-package vebleapi
+package goble
 
 import (
 	"errors"

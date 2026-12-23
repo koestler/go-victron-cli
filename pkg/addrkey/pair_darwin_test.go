@@ -1,4 +1,4 @@
-package cmd
+package addrkey
 
 const testAddress = "716af87aded1620895eadb525808a420"
 

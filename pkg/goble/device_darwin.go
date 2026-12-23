@@ -1,4 +1,4 @@
-package vebleapi
+package goble
 
 import (
 	"github.com/go-ble/ble"

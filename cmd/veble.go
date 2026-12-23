@@ -12,7 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/koestler/go-victron-cli/internal/vebleapi"
+	"github.com/koestler/go-victron-cli/pkg/addrkey"
+	"github.com/koestler/go-victron-cli/pkg/goble"
 	"github.com/koestler/go-victron/registerapi"
 	"github.com/koestler/go-victron/veble"
 	"github.com/koestler/go-victron/veblemux"
@@ -117,7 +118,7 @@ func startScan(
 	if opts.handler != nil {
 		handler = opts.handler
 	}
-	adapter, err := vebleapi.NewDefaultAdapter(handler, debugLogger)
+	adapter, err := goble.NewDefaultAdapter(handler, debugLogger)
 	if err != nil {
 		mux.Close()
 		return nil, nil, nil, fmt.Errorf("error creating adapter: %w", err)
@@ -260,9 +261,9 @@ func runDecode(cmd *cobra.Command, args []string) {
 	jsonOut, _ := cmd.Flags().GetBool("json")
 	logger := getLogger(cmd)
 
-	pairs := make([]macKeyPair, 0, len(args))
+	pairs := make([]addrkey.Pair, 0, len(args))
 	for _, arg := range args {
-		p, err := parseMacKeyPair(arg)
+		p, err := addrkey.ParsePair(arg)
 		if err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, "error parsing mac key pair:", err)
 			os.Exit(2)
@@ -287,18 +288,18 @@ func runDecode(cmd *cobra.Command, args []string) {
 		}
 
 		cfg := registerapi.DefaultBleConfig()
-		cfg.Address = p.address
-		cfg.EncryptionKey = p.key
+		cfg.Address = p.Address
+		cfg.EncryptionKey = p.Key
 		cfg.DebugLogger = logger
-		cfg.OnConnect = func(pr veproduct.Product) { printNowF(os.Stderr, "%s: connected to %s", p.address, pr) }
-		cfg.OnRecoverableError = func(err error) { printNowF(os.Stderr, "%s: error: %s", p.address, err) }
+		cfg.OnConnect = func(pr veproduct.Product) { printNowF(os.Stderr, "%s: connected to %s", p.Address, pr) }
+		cfg.OnRecoverableError = func(err error) { printNowF(os.Stderr, "%s: error: %s", p.Address, err) }
 
 		device, err := registerapi.NewBle(cfg, mux)
 		if err != nil {
-			_, _ = fmt.Fprintf(os.Stderr, "error creating device %s: %s\n", p.address, err)
+			_, _ = fmt.Fprintf(os.Stderr, "error creating device %s: %s\n", p.Address, err)
 			os.Exit(2)
 		}
-		run = append(run, func() error { return streamRegisters(ctx, device, p.address, jsonOut) })
+		run = append(run, func() error { return streamRegisters(ctx, device, p.Address, jsonOut) })
 	}
 
 	_, _ = fmt.Fprintln(os.Stderr, "Showing received packets. Press ctrl+c to abort...")
@@ -369,8 +370,8 @@ type packetJSON struct {
 
 // streamPackets prints every advertisement of the device with its decoded record until ctx is done.
 // It decodes the advertisements itself since registerapi delivers single registers instead of records.
-func streamPackets(ctx context.Context, mux *veblemux.Mux, p macKeyPair, logger velog.Logger, jsonOut bool) {
-	ch, unsubscribe := mux.Subscribe(p.address)
+func streamPackets(ctx context.Context, mux *veblemux.Mux, p addrkey.Pair, logger velog.Logger, jsonOut bool) {
+	ch, unsubscribe := mux.Subscribe(p.Address)
 	defer unsubscribe()
 
 	for {
@@ -382,14 +383,14 @@ func streamPackets(ctx context.Context, mux *veblemux.Mux, p macKeyPair, logger 
 				return
 			}
 
-			recordType, record, err := decodeRecord(a.Advertisement, p.key, logger)
+			recordType, record, err := decodeRecord(a.Advertisement, p.Key, logger)
 			if err != nil {
 				// Victron devices also advertise other manufacturer data than instant readout frames
 				if errors.Is(err, veble.ErrInvalidPrefix) {
-					logger.Printf("ignoring advertisement from %s: %s", p.address, err)
+					logger.Printf("ignoring advertisement from %s: %s", p.Address, err)
 					continue
 				}
-				printNowF(os.Stderr, "%s: error: %s", p.address, err)
+				printNowF(os.Stderr, "%s: error: %s", p.Address, err)
 				continue
 			}
 

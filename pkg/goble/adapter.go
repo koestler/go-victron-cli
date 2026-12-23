@@ -1,6 +1,6 @@
-// Package vebleapi scans for BLE advertisements using github.com/go-ble/ble and hands them to a handler,
+// Package goble scans for BLE advertisements using github.com/go-ble/ble and hands them to a handler,
 // e.g. (*veblemux.Mux).Handle.
-package vebleapi
+package goble
 
 import (
 	"context"

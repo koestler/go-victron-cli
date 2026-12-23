@@ -1,6 +1,6 @@
 //go:build !darwin
 
-package cmd
+package addrkey
 
 const testAddress = "e6:75:a3:1e:a8:72"
 
