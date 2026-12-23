@@ -53,7 +53,7 @@ var scanCmd = &cobra.Command{
 	Short: "Scan for Victron devices.",
 	Long: `Scan for Victron devices and list them using the default bluetooth adapter.
 By default, every advertisement is printed with its data, but identical packets that the device sends several
-times in a row are only printed once (deduplication). received=N tells how often the previous packet was received.
+times in a row are only printed once (deduplication). receivedPrevious=N tells how often the previous packet was received.
 --all disables the deduplication, --non-victron also prints the advertisements of non-Victron devices (implies --all)
 and --once prints each device only once without its data.`,
 	Run: runScan,
@@ -150,7 +150,7 @@ func printAdvertisement(w io.Writer, a veble.DedupAdvertisement, withData, withR
 		args = append(args, a.ManufacturerData)
 	}
 	if withReceived {
-		format += ", received=%d"
+		format += ", receivedPrevious=%d"
 		args = append(args, a.PrevReceivedCount)
 	}
 	printNowF(w, format, args...)
