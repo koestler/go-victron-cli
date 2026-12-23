@@ -33,7 +33,10 @@ var vebleCmd = &cobra.Command{
 	Short: "Interact with Victron devices over bluetooth.",
 	Long: `Can list Victron received devices and decrypt messages given the mac and decryption key.
 On Linux, the hci0 device is accessed directly using a raw HCI socket. This requires root or the
-CAP_NET_RAW and CAP_NET_ADMIN capabilities and takes exclusive control of the adapter (bluetoothd loses access while running).`,
+CAP_NET_RAW and CAP_NET_ADMIN capabilities and takes exclusive control of the adapter (bluetoothd loses access while running).
+On macOS, CoreBluetooth is used, which differs from Linux in two ways: the real MAC addresses are not exposed (devices are
+identified by a UUID instead), and the OS deduplicates / filters advertisements, so fewer duplicates are received and
+sometimes even a packet is missed.`,
 }
 
 func init() {
@@ -138,7 +141,7 @@ func startScan(
 
 // printNowF writes a line to w that starts with the current time followed by the formatted message.
 func printNowF(w io.Writer, format string, args ...any) {
-	_, _ = fmt.Fprintf(w, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, args...)...)
+	_, _ = fmt.Fprintf(w, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339Nano)}, args...)...)
 }
 
 // printAdvertisement writes a line describing the advertisement to w.

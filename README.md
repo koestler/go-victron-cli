@@ -35,6 +35,12 @@ If you get `operation not possible due to RF-kill`, the radio is blocked (defaul
 sudo rfkill unblock bluetooth
 ```
 
+### Bluetooth on macOS
+On macOS, BLE goes through CoreBluetooth, which differs from Linux in two ways:
+- The real MAC addresses are not exposed. Devices are identified by a UUID chosen by the OS; use the one shown by `veble scan`.
+- The OS deduplicates / filters advertisements before the tool sees them. Fewer duplicates are received and sometimes
+  even a packet is missed compared to Linux, so the deduplication statistics (`receivedPrevious`) are not comparable.
+
 ## Development
 ```bash
 go run . --help
