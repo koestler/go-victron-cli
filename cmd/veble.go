@@ -397,7 +397,7 @@ func streamPackets(ctx context.Context, mux *veblemux.Mux, p macKeyPair, logger 
 				printJSON(os.Stdout, packetJSON{Time: time.Now(), DedupAdvertisement: a, RecordType: recordType, Record: record})
 				continue
 			}
-			printNowF(os.Stdout, "address=%s, RSSI=%d, name=%s, receivedPrevious=%d, recordType=%s, record=%+v",
+			printNowF(os.Stdout, "address=%s, RSSI=%d, name=%s, receivedPrevious=%d, recordType=%s\n%v",
 				a.Address, a.RSSI, a.Name, a.PrevReceivedCount, recordType, record)
 		}
 	}
