@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/signal"
@@ -135,6 +136,26 @@ func startScan(
 	}, nil
 }
 
+// printNowF writes a line to w that starts with the current time followed by the formatted message.
+func printNowF(w io.Writer, format string, args ...any) {
+	_, _ = fmt.Fprintf(w, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, args...)...)
+}
+
+// printAdvertisement writes a line describing the advertisement to w.
+func printAdvertisement(w io.Writer, a veble.DedupAdvertisement, withData, withReceived bool) {
+	format := "address=%s, RSSI=%d, name=%s"
+	args := []any{a.Address, a.RSSI, a.Name}
+	if withData {
+		format += ", data=%x"
+		args = append(args, a.ManufacturerData)
+	}
+	if withReceived {
+		format += ", received=%d"
+		args = append(args, a.PrevReceivedCount)
+	}
+	printNowF(w, format, args...)
+}
+
 func runScan(cmd *cobra.Command, _ []string) {
 	all, _ := cmd.Flags().GetBool("all")
 	nonVictron, _ := cmd.Flags().GetBool("non-victron")
@@ -144,7 +165,7 @@ func runScan(cmd *cobra.Command, _ []string) {
 	// with once, print each device once; again if its name becomes known later
 	seen := make(map[string]struct{})
 	var seenMu sync.Mutex
-	printAdvertisement := func(a veble.DedupAdvertisement) {
+	printScanned := func(a veble.DedupAdvertisement) {
 		if once {
 			seenMu.Lock()
 			k := a.Address + "/" + a.Name
@@ -154,20 +175,15 @@ func runScan(cmd *cobra.Command, _ []string) {
 			if ok {
 				return
 			}
-			fmt.Printf("discovered : address=%s, RSSI=%d, name=%s\n", a.Address, a.RSSI, a.Name)
+			printAdvertisement(os.Stdout, a, false, false)
 			return
 		}
-
-		fmt.Printf("discovered : address=%s, RSSI=%d, name=%s, data=%x", a.Address, a.RSSI, a.Name, a.ManufacturerData)
-		if !all {
-			fmt.Printf(", received=%d", a.PrevReceivedCount)
-		}
-		fmt.Println()
+		printAdvertisement(os.Stdout, a, true, !all)
 	}
 
 	opts := scanOptions{noDedup: all}
 	if nonVictron {
-		opts.handler = func(a veble.Advertisement) { printAdvertisement(veble.DedupAdvertisement{Advertisement: a}) }
+		opts.handler = func(a veble.Advertisement) { printScanned(veble.DedupAdvertisement{Advertisement: a}) }
 	}
 	ctx, mux, stop, err := startScan(cmd, opts)
 	if err != nil {
@@ -197,7 +213,7 @@ func runScan(cmd *cobra.Command, _ []string) {
 			if !ok {
 				return
 			}
-			printAdvertisement(a)
+			printScanned(a)
 		}
 	}
 }
@@ -241,8 +257,8 @@ func runDecode(cmd *cobra.Command, args []string) {
 		cfg.Address = p.address
 		cfg.EncryptionKey = p.key
 		cfg.DebugLogger = getLogger(cmd)
-		cfg.OnConnect = func(pr veproduct.Product) { fmt.Printf("%s: connected to %s\n", p.address, pr) }
-		cfg.OnRecoverableError = func(err error) { fmt.Printf("%s: error: %s\n", p.address, err) }
+		cfg.OnConnect = func(pr veproduct.Product) { printNowF(os.Stderr, "%s: connected to %s", p.address, pr) }
+		cfg.OnRecoverableError = func(err error) { printNowF(os.Stderr, "%s: error: %s", p.address, err) }
 
 		device, err := registerapi.NewBle(cfg, mux)
 		if err != nil {
@@ -252,7 +268,7 @@ func runDecode(cmd *cobra.Command, args []string) {
 		run = append(run, func() error { return streamDevice(ctx, device, p.address) })
 	}
 
-	fmt.Println("Showing received packets. Press ctrl+c to abort...")
+	_, _ = fmt.Fprintln(os.Stderr, "Showing received packets. Press ctrl+c to abort...")
 
 	var wg sync.WaitGroup
 	for _, f := range run {
@@ -288,7 +304,7 @@ func printUnconfigured(ctx context.Context, unmatched <-chan veble.DedupAdvertis
 				continue
 			}
 			seen[a.Address] = struct{}{}
-			fmt.Printf("discovered unconfigured device: address=%s, RSSI=%d, name=%s\n", a.Address, a.RSSI, a.Name)
+			printNowF(os.Stderr, "unconfigured device: address=%s, RSSI=%d, name=%s", a.Address, a.RSSI, a.Name)
 		}
 	}
 }
@@ -297,10 +313,10 @@ func printUnconfigured(ctx context.Context, unmatched <-chan veble.DedupAdvertis
 // It returns permanent errors.
 func streamDevice(ctx context.Context, device *registerapi.BleDevice, address string) error {
 	h := registerapi.DefaultValueHandler()
-	h.Number = func(v registerapi.NumberRegisterValue) { fmt.Printf("%s: %s\n", address, v) }
-	h.Text = func(v registerapi.TextRegisterValue) { fmt.Printf("%s: %s\n", address, v) }
-	h.Enum = func(v registerapi.EnumRegisterValue) { fmt.Printf("%s: %s\n", address, v) }
-	h.FieldList = func(v registerapi.FieldListValue) { fmt.Printf("%s: %s\n", address, v) }
+	h.Number = func(v registerapi.NumberRegisterValue) { printNowF(os.Stdout, "%s %s", address, v) }
+	h.Text = func(v registerapi.TextRegisterValue) { printNowF(os.Stdout, "%s %s", address, v) }
+	h.Enum = func(v registerapi.EnumRegisterValue) { printNowF(os.Stdout, "%s %s", address, v) }
+	h.FieldList = func(v registerapi.FieldListValue) { printNowF(os.Stdout, "%s %s", address, v) }
 
 	for {
 		err := device.Stream(ctx, h)
@@ -308,7 +324,7 @@ func streamDevice(ctx context.Context, device *registerapi.BleDevice, address st
 		case ctx.Err() != nil:
 			return nil
 		case errors.Is(err, registerapi.ErrDeviceLost), errors.Is(err, registerapi.ErrProductChanged):
-			fmt.Printf("%s: %s, retrying\n", address, err)
+			printNowF(os.Stderr, "%s: %s, retrying", address, err)
 		default:
 			return fmt.Errorf("%s: %w", address, err)
 		}
@@ -343,7 +359,7 @@ func streamJson(ctx context.Context, mux *veblemux.Mux, p macKeyPair, logger vel
 					logger.Printf("ignoring advertisement from %s: %s", p.address, err)
 					continue
 				}
-				fmt.Printf("%s: error: %s\n", p.address, err)
+				printNowF(os.Stderr, "%s: error: %s", p.address, err)
 				continue
 			}
 
@@ -352,10 +368,11 @@ func streamJson(ctx context.Context, mux *veblemux.Mux, p macKeyPair, logger vel
 				json.WithMarshalers(nonFiniteAsNull),
 			)
 			if err != nil {
-				fmt.Printf("%s: error encoding record: %s\n", p.address, err)
+				printNowF(os.Stderr, "%s: error encoding record: %s", p.address, err)
 				continue
 			}
-			fmt.Printf("%s sent with RSSI=%d:\n%s\n", p.address, a.RSSI, j)
+			printAdvertisement(os.Stderr, a, true, true)
+			fmt.Println(string(j))
 		}
 	}
 }
