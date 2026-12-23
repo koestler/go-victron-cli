@@ -36,8 +36,9 @@ CAP_NET_RAW and CAP_NET_ADMIN capabilities and takes exclusive control of the ad
 }
 
 func init() {
-	scanCmd.Flags().BoolP("duplicates", "d", false, "Do not deduplicate: print every received advertisement, including its data.")
-	scanCmd.Flags().BoolP("all", "a", false, "Do not only look for Victron devices: print the advertisements of all devices.")
+	scanCmd.Flags().BoolP("all", "a", false, "Disable the deduplication: print every received Victron advertisement.")
+	scanCmd.Flags().BoolP("non-victron", "n", false, "Also print the advertisements of non-Victron devices. Implies --all.")
+	scanCmd.Flags().BoolP("once", "o", false, "Print each device only once and hide the data.")
 
 	decodeCmd.Flags().BoolP("print-registers", "r", false, "Print registers instead of json.")
 
@@ -50,8 +51,10 @@ var scanCmd = &cobra.Command{
 	Use:   "scan",
 	Short: "Scan for Victron devices.",
 	Long: `Scan for Victron devices and list them using the default bluetooth adapter.
-Each device is listed once. With --duplicates, every received advertisement is printed, including its data, without
-any deduplication. With --all, the advertisements of all devices are printed, not only of Victron devices.`,
+By default, every advertisement is printed with its data, but identical packets that the device sends several
+times in a row are only printed once (deduplication). received=N tells how often the previous packet was received.
+--all disables the deduplication, --non-victron also prints the advertisements of non-Victron devices (implies --all)
+and --once prints each device only once without its data.`,
 	Run: runScan,
 }
 
@@ -133,14 +136,16 @@ func startScan(
 }
 
 func runScan(cmd *cobra.Command, _ []string) {
-	duplicates, _ := cmd.Flags().GetBool("duplicates")
 	all, _ := cmd.Flags().GetBool("all")
+	nonVictron, _ := cmd.Flags().GetBool("non-victron")
+	once, _ := cmd.Flags().GetBool("once")
+	all = all || nonVictron
 
-	// print each device once; again if its name becomes known later
+	// with once, print each device once; again if its name becomes known later
 	seen := make(map[string]struct{})
 	var seenMu sync.Mutex
-	printAdvertisement := func(a veble.Advertisement) {
-		if !duplicates {
+	printAdvertisement := func(a veble.DedupAdvertisement) {
+		if once {
 			seenMu.Lock()
 			k := a.Address + "/" + a.Name
 			_, ok := seen[k]
@@ -149,17 +154,20 @@ func runScan(cmd *cobra.Command, _ []string) {
 			if ok {
 				return
 			}
-		}
-		if duplicates || all {
-			fmt.Printf("discovered : address=%s, RSSI=%d, name=%s, data=%x\n", a.Address, a.RSSI, a.Name, a.ManufacturerData)
-		} else {
 			fmt.Printf("discovered : address=%s, RSSI=%d, name=%s\n", a.Address, a.RSSI, a.Name)
+			return
 		}
+
+		fmt.Printf("discovered : address=%s, RSSI=%d, name=%s, data=%x", a.Address, a.RSSI, a.Name, a.ManufacturerData)
+		if !all {
+			fmt.Printf(", received=%d", a.PrevReceivedCount)
+		}
+		fmt.Println()
 	}
 
-	opts := scanOptions{noDedup: duplicates}
-	if all {
-		opts.handler = printAdvertisement
+	opts := scanOptions{noDedup: all}
+	if nonVictron {
+		opts.handler = func(a veble.Advertisement) { printAdvertisement(veble.DedupAdvertisement{Advertisement: a}) }
 	}
 	ctx, mux, stop, err := startScan(cmd, opts)
 	if err != nil {
@@ -168,7 +176,7 @@ func runScan(cmd *cobra.Command, _ []string) {
 	}
 	defer stop()
 
-	if all {
+	if nonVictron {
 		fmt.Println("Scanning for all bluetooth devices. Press ctrl+c to abort...")
 		<-ctx.Done()
 		printCtxError(ctx)
@@ -189,7 +197,7 @@ func runScan(cmd *cobra.Command, _ []string) {
 			if !ok {
 				return
 			}
-			printAdvertisement(a.Advertisement)
+			printAdvertisement(a)
 		}
 	}
 }
