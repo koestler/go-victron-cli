@@ -2,12 +2,10 @@ package cmd
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"os/signal"
 	"sync"
@@ -19,6 +17,7 @@ import (
 	"github.com/koestler/go-victron/veble"
 	"github.com/koestler/go-victron/veblemux"
 	"github.com/koestler/go-victron/veblerecord"
+	"github.com/koestler/go-victron/veconst"
 	"github.com/koestler/go-victron/velog"
 	"github.com/koestler/go-victron/veproduct"
 	"github.com/spf13/cobra"
@@ -40,11 +39,14 @@ sometimes even a packet is missed.`,
 }
 
 func init() {
+	vebleCmd.PersistentFlags().BoolP("json", "j", false,
+		"Print one json object per line to stdout; all other messages go to stderr.")
+
 	scanCmd.Flags().BoolP("all", "a", false, "Disable the deduplication: print every received Victron advertisement.")
 	scanCmd.Flags().BoolP("non-victron", "n", false, "Also print the advertisements of non-Victron devices. Implies --all.")
 	scanCmd.Flags().BoolP("once", "o", false, "Print each device only once and hide the data.")
 
-	decodeCmd.Flags().BoolP("print-registers", "r", false, "Print registers instead of json.")
+	decodeCmd.Flags().BoolP("registers", "r", false, "Print each register value separately instead of one line per packet.")
 
 	vebleCmd.AddCommand(scanCmd)
 	vebleCmd.AddCommand(decodeCmd)
@@ -58,7 +60,8 @@ var scanCmd = &cobra.Command{
 By default, every advertisement is printed with its data, but identical packets that the device sends several
 times in a row are only printed once (deduplication). receivedPrevious=N tells how often the previous packet was received.
 --all disables the deduplication, --non-victron also prints the advertisements of non-Victron devices (implies --all)
-and --once prints each device only once without its data.`,
+and --once prints each device only once without its data.
+With --json, each advertisement is printed as one json object per line to stdout and all other messages go to stderr.`,
 	Run: runScan,
 }
 
@@ -68,7 +71,10 @@ var decodeCmd = &cobra.Command{
 	Long: `Decrypt and decode all messages from a specific Victron devices given their address and encryption key.
 Supply arguments in the form MAC=KEY as shown in the Victron Energy App. E.g. e675a31ea872=713f401f0b05beb18ec0937768162e4e
 On macOS, CoreBluetooth hides MAC addresses; use the device UUID shown by "veble scan" (with or without dashes) instead of the MAC.
-By default, the decoded records are printed as json. Use --print-registers to print the registers instead.`,
+Only the given devices are shown. By default, one line is printed per received packet. Use --registers to print each
+register value separately instead.
+With --json, each packet / register value is printed as one json object per line to stdout and all other messages go to stderr.
+Values that are not available are printed as NaN, or null in json.`,
 	Args: cobra.MinimumNArgs(1),
 	Run:  runDecode,
 }
@@ -140,8 +146,19 @@ func startScan(
 }
 
 // printNowF writes a line to w that starts with the current time followed by the formatted message.
+// The line is written using a single Write call, so lines printed concurrently do not interleave.
 func printNowF(w io.Writer, format string, args ...any) {
 	_, _ = fmt.Fprintf(w, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339Nano)}, args...)...)
+}
+
+// printJSON writes v as a single json line to w using a single Write call.
+func printJSON(w io.Writer, v any) {
+	b, err := json.Marshal(v, veblerecord.JSONOptions)
+	if err != nil {
+		printNowF(os.Stderr, "error encoding json: %s", err)
+		return
+	}
+	_, _ = w.Write(append(b, '\n'))
 }
 
 // printAdvertisement writes a line describing the advertisement to w.
@@ -159,64 +176,74 @@ func printAdvertisement(w io.Writer, a veble.DedupAdvertisement, withData, withR
 	printNowF(w, format, args...)
 }
 
+// advertisementJSON is printed by scan --json.
+type advertisementJSON struct {
+	Time time.Time
+	veble.DedupAdvertisement
+}
+
 func runScan(cmd *cobra.Command, _ []string) {
 	all, _ := cmd.Flags().GetBool("all")
 	nonVictron, _ := cmd.Flags().GetBool("non-victron")
 	once, _ := cmd.Flags().GetBool("once")
+	jsonOut, _ := cmd.Flags().GetBool("json")
 	all = all || nonVictron
 
-	// with once, print each device once; again if its name becomes known later
-	seen := make(map[string]struct{})
-	var seenMu sync.Mutex
-	printScanned := func(a veble.DedupAdvertisement) {
-		if once {
-			seenMu.Lock()
-			k := a.Address + "/" + a.Name
-			_, ok := seen[k]
-			seen[k] = struct{}{}
-			seenMu.Unlock()
-			if ok {
-				return
-			}
-			printAdvertisement(os.Stdout, a, false, false)
-			return
-		}
-		printAdvertisement(os.Stdout, a, true, !all)
-	}
-
 	opts := scanOptions{noDedup: all}
+	var advertisements <-chan veble.DedupAdvertisement
 	if nonVictron {
-		opts.handler = func(a veble.Advertisement) { printScanned(veble.DedupAdvertisement{Advertisement: a}) }
+		// the handler is called concurrently by go-ble; funnel everything into the loop below
+		ch := make(chan veble.DedupAdvertisement, 1024)
+		advertisements = ch
+		opts.handler = func(a veble.Advertisement) {
+			select {
+			case ch <- veble.DedupAdvertisement{Advertisement: a}:
+			default: // drop when the output cannot keep up instead of blocking go-ble
+			}
+		}
 	}
 	ctx, mux, stop, err := startScan(cmd, opts)
 	if err != nil {
-		fmt.Println(err)
+		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
 	defer stop()
 
 	if nonVictron {
-		fmt.Println("Scanning for all bluetooth devices. Press ctrl+c to abort...")
-		<-ctx.Done()
-		printCtxError(ctx)
-		return
+		_, _ = fmt.Fprintln(os.Stderr, "Scanning for all bluetooth devices. Press ctrl+c to abort...")
+	} else {
+		unmatched, unsubscribe := mux.Unmatched()
+		defer unsubscribe()
+		advertisements = unmatched
+		_, _ = fmt.Fprintln(os.Stderr, "Scanning for Victron devices. Press ctrl+c to abort...")
 	}
 
-	unmatched, unsubscribe := mux.Unmatched()
-	defer unsubscribe()
-
-	fmt.Println("Scanning for Victron devices. Press ctrl+c to abort...")
-
+	// with once, print each device once; again if its name becomes known later
+	seen := make(map[string]struct{})
 	for {
 		select {
 		case <-ctx.Done():
 			printCtxError(ctx)
 			return
-		case a, ok := <-unmatched:
+		case a, ok := <-advertisements:
 			if !ok {
 				return
 			}
-			printScanned(a)
+			if once {
+				k := a.Address + "/" + a.Name
+				if _, ok := seen[k]; ok {
+					continue
+				}
+				seen[k] = struct{}{}
+			}
+			switch {
+			case jsonOut:
+				printJSON(os.Stdout, advertisementJSON{Time: time.Now(), DedupAdvertisement: a})
+			case once:
+				printAdvertisement(os.Stdout, a, false, false)
+			default:
+				printAdvertisement(os.Stdout, a, true, !all)
+			}
 		}
 	}
 }
@@ -224,17 +251,20 @@ func runScan(cmd *cobra.Command, _ []string) {
 // printCtxError prints why ctx ended unless it was a regular abort by the user.
 func printCtxError(ctx context.Context) {
 	if err := context.Cause(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		fmt.Println(err)
+		_, _ = fmt.Fprintln(os.Stderr, err)
 	}
 }
 
 func runDecode(cmd *cobra.Command, args []string) {
-	printRegisters, _ := cmd.Flags().GetBool("print-registers")
+	registers, _ := cmd.Flags().GetBool("registers")
+	jsonOut, _ := cmd.Flags().GetBool("json")
+	logger := getLogger(cmd)
+
 	pairs := make([]macKeyPair, 0, len(args))
 	for _, arg := range args {
 		p, err := parseMacKeyPair(arg)
 		if err != nil {
-			fmt.Println("error parsing mac key pair:", err)
+			_, _ = fmt.Fprintln(os.Stderr, "error parsing mac key pair:", err)
 			os.Exit(2)
 		}
 		pairs = append(pairs, p)
@@ -242,7 +272,7 @@ func runDecode(cmd *cobra.Command, args []string) {
 
 	ctx, mux, stop, err := startScan(cmd, scanOptions{})
 	if err != nil {
-		fmt.Println(err)
+		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
 	defer stop()
@@ -251,75 +281,64 @@ func runDecode(cmd *cobra.Command, args []string) {
 
 	run := make([]func() error, 0, len(pairs))
 	for _, p := range pairs {
-		if !printRegisters {
-			run = append(run, func() error { return streamJson(ctx, mux, p, getLogger(cmd)) })
+		if !registers {
+			run = append(run, func() error { streamPackets(ctx, mux, p, logger, jsonOut); return nil })
 			continue
 		}
 
 		cfg := registerapi.DefaultBleConfig()
 		cfg.Address = p.address
 		cfg.EncryptionKey = p.key
-		cfg.DebugLogger = getLogger(cmd)
+		cfg.DebugLogger = logger
 		cfg.OnConnect = func(pr veproduct.Product) { printNowF(os.Stderr, "%s: connected to %s", p.address, pr) }
 		cfg.OnRecoverableError = func(err error) { printNowF(os.Stderr, "%s: error: %s", p.address, err) }
 
 		device, err := registerapi.NewBle(cfg, mux)
 		if err != nil {
-			fmt.Printf("error creating device %s: %s\n", p.address, err)
+			_, _ = fmt.Fprintf(os.Stderr, "error creating device %s: %s\n", p.address, err)
 			os.Exit(2)
 		}
-		run = append(run, func() error { return streamDevice(ctx, device, p.address) })
+		run = append(run, func() error { return streamRegisters(ctx, device, p.address, jsonOut) })
 	}
 
 	_, _ = fmt.Fprintln(os.Stderr, "Showing received packets. Press ctrl+c to abort...")
 
 	var wg sync.WaitGroup
 	for _, f := range run {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if err := f(); err != nil {
 				cancel(err)
 			}
-		}()
+		})
 	}
-
-	// show devices without configuration
-	unmatched, unsubscribe := mux.Unmatched()
-	defer unsubscribe()
-	go printUnconfigured(ctx, unmatched)
-
 	wg.Wait()
 	printCtxError(ctx)
 }
 
-func printUnconfigured(ctx context.Context, unmatched <-chan veble.DedupAdvertisement) {
-	seen := make(map[string]struct{})
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case a, ok := <-unmatched:
-			if !ok {
-				return
-			}
-			if _, ok := seen[a.Address]; ok {
-				continue
-			}
-			seen[a.Address] = struct{}{}
-			printNowF(os.Stderr, "unconfigured device: address=%s, RSSI=%d, name=%s", a.Address, a.RSSI, a.Name)
-		}
-	}
+// registerJSON is printed by decode --registers --json.
+type registerJSON struct {
+	Time    time.Time
+	Address string
+	Name    string
+	Value   any
+	Unit    string `json:",omitempty"`
 }
 
-// streamDevice prints all values of the device until ctx is done, restarting after a lost device or changed product.
-// It returns permanent errors.
-func streamDevice(ctx context.Context, device *registerapi.BleDevice, address string) error {
+// streamRegisters prints all register values of the device until ctx is done, restarting after a lost device or
+// changed product. It returns permanent errors.
+func streamRegisters(ctx context.Context, device *registerapi.BleDevice, address string, jsonOut bool) error {
+	emit := func(v registerapi.RegisterValue, value any, unit string) {
+		if jsonOut {
+			printJSON(os.Stdout, registerJSON{Time: time.Now(), Address: address, Name: v.Name(), Value: value, Unit: unit})
+			return
+		}
+		printNowF(os.Stdout, "%s %s", address, v)
+	}
 	h := registerapi.DefaultValueHandler()
-	h.Number = func(v registerapi.NumberRegisterValue) { printNowF(os.Stdout, "%s %s", address, v) }
-	h.Text = func(v registerapi.TextRegisterValue) { printNowF(os.Stdout, "%s %s", address, v) }
-	h.Enum = func(v registerapi.EnumRegisterValue) { printNowF(os.Stdout, "%s %s", address, v) }
-	h.FieldList = func(v registerapi.FieldListValue) { printNowF(os.Stdout, "%s %s", address, v) }
+	h.Number = func(v registerapi.NumberRegisterValue) { emit(v, v.Value(), v.Unit()) }
+	h.Text = func(v registerapi.TextRegisterValue) { emit(v, v.Value(), "") }
+	h.Enum = func(v registerapi.EnumRegisterValue) { emit(v, v.Value(), "") }
+	h.FieldList = func(v registerapi.FieldListValue) { emit(v, v.CommaString(), "") }
 
 	for {
 		err := device.Stream(ctx, h)
@@ -340,22 +359,30 @@ func streamDevice(ctx context.Context, device *registerapi.BleDevice, address st
 	}
 }
 
-// streamJson prints every advertisement of the device as a json encoded record until ctx is done.
+// packetJSON is printed by decode --json.
+type packetJSON struct {
+	Time time.Time
+	veble.DedupAdvertisement
+	RecordType veconst.BleRecordType
+	Record     any
+}
+
+// streamPackets prints every advertisement of the device with its decoded record until ctx is done.
 // It decodes the advertisements itself since registerapi delivers single registers instead of records.
-func streamJson(ctx context.Context, mux *veblemux.Mux, p macKeyPair, logger velog.Logger) error {
+func streamPackets(ctx context.Context, mux *veblemux.Mux, p macKeyPair, logger velog.Logger, jsonOut bool) {
 	ch, unsubscribe := mux.Subscribe(p.address)
 	defer unsubscribe()
 
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 		case a, ok := <-ch:
 			if !ok {
-				return nil
+				return
 			}
 
-			record, err := decodeRecord(a.Advertisement, p.key, logger)
+			recordType, record, err := decodeRecord(a.Advertisement, p.key, logger)
 			if err != nil {
 				// Victron devices also advertise other manufacturer data than instant readout frames
 				if errors.Is(err, veble.ErrInvalidPrefix) {
@@ -366,50 +393,30 @@ func streamJson(ctx context.Context, mux *veblemux.Mux, p macKeyPair, logger vel
 				continue
 			}
 
-			j, err := json.Marshal(record,
-				jsontext.WithIndent("  "),
-				json.WithMarshalers(nonFiniteAsNull),
-			)
-			if err != nil {
-				printNowF(os.Stderr, "%s: error encoding record: %s", p.address, err)
+			if jsonOut {
+				printJSON(os.Stdout, packetJSON{Time: time.Now(), DedupAdvertisement: a, RecordType: recordType, Record: record})
 				continue
 			}
-			printAdvertisement(os.Stderr, a, true, true)
-			fmt.Println(string(j))
+			printNowF(os.Stdout, "address=%s, RSSI=%d, name=%s, receivedPrevious=%d, recordType=%s, record=%+v",
+				a.Address, a.RSSI, a.Name, a.PrevReceivedCount, recordType, record)
 		}
 	}
 }
 
-func decodeRecord(a veble.Advertisement, key []byte, logger velog.Logger) (any, error) {
+func decodeRecord(a veble.Advertisement, key []byte, logger velog.Logger) (veconst.BleRecordType, any, error) {
 	ef, err := a.Decode(logger)
 	if err != nil {
-		return nil, fmt.Errorf("error decoding frame: %w", err)
+		return 0, nil, fmt.Errorf("error decoding frame: %w", err)
 	}
 
 	df, err := veble.DecryptFrame(ef, key, logger)
 	if err != nil {
-		return nil, fmt.Errorf("error decrypting frame: %w", err)
+		return 0, nil, fmt.Errorf("error decrypting frame: %w", err)
 	}
 
 	record, err := veblerecord.Decode(df.RecordType, df.DecryptedBytes)
 	if err != nil {
-		return nil, fmt.Errorf("error decoding record: %w", err)
+		return 0, nil, fmt.Errorf("error decoding record: %w", err)
 	}
-	return record, nil
+	return df.RecordType, record, nil
 }
-
-// nonFiniteAsNull encodes NaN and ±Inf as JSON null, since JSON cannot represent them.
-var nonFiniteAsNull = json.JoinMarshalers(
-	json.MarshalToFunc(func(enc *jsontext.Encoder, f float64) error {
-		if math.IsNaN(f) || math.IsInf(f, 0) {
-			return enc.WriteToken(jsontext.Null)
-		}
-		return errors.ErrUnsupported
-	}),
-	json.MarshalToFunc(func(enc *jsontext.Encoder, f float32) error {
-		if math.IsNaN(float64(f)) || math.IsInf(float64(f), 0) {
-			return enc.WriteToken(jsontext.Null)
-		}
-		return errors.ErrUnsupported
-	}),
-)

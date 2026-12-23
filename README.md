@@ -21,7 +21,12 @@ go-victron-cli --help
 go-victron-cli vedirect --device /dev/ttyUSB0
 go-victron-cli veble scan
 go-victron-cli veble decode e675a31ea872=713f401f0b05beb18ec0937768162e4e
+go-victron-cli veble decode --registers e675a31ea872=713f401f0b05beb18ec0937768162e4e
+go-victron-cli veble decode --json e675a31ea872=713f401f0b05beb18ec0937768162e4e | jq .
 ```
+`veble decode` prints one line per received packet by default; `-r/--registers` prints each register value separately.
+Both `veble scan` and `veble decode` print human-readable lines by default; with `-j/--json` stdout only contains one json
+object per line (values that are not available are `null`) and all other messages go to stderr.
 
 ### Bluetooth on Linux / Raspberry Pi OS
 BLE is implemented using [go-ble/ble](https://github.com/go-ble/ble), which accesses `hci0` directly
