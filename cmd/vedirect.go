@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 
+	"github.com/koestler/go-victron-cli/pkg/veserial"
 	"github.com/koestler/go-victron/registerapi"
 	"github.com/koestler/go-victron/vedirect"
 	"github.com/spf13/cobra"
@@ -21,7 +23,17 @@ Then it uses the register list to fetch all known registers and outputs its valu
 	Run: runVedirect,
 }
 
+var discoveryCmd = &cobra.Command{
+	Use:   "discovery",
+	Short: "List all VE.Direct to USB cables.",
+	Long: `List the serial devices of all connected VE.Direct to USB cables, one per line.
+The stable /dev/serial/by-id path is printed if available. Only supported on Linux.`,
+	Args: cobra.NoArgs,
+	Run:  runDiscovery,
+}
+
 func init() {
+	vedirectCmd.AddCommand(discoveryCmd)
 	rootCmd.AddCommand(vedirectCmd)
 	vedirectCmd.Flags().StringP("device", "d", "", "Serial device to connect to. E.g. /dev/ttyUSB0")
 	_ = vedirectCmd.MarkFlagRequired("device")
@@ -30,6 +42,17 @@ func init() {
 		"io-log", "i", "",
 		"File to write an input/output log to. This is useful to create unit tests.",
 	)
+}
+
+func runDiscovery(_ *cobra.Command, _ []string) {
+	devices, err := veserial.List()
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "error discovering devices:", err)
+		os.Exit(2)
+	}
+	for _, d := range devices {
+		fmt.Println(d)
+	}
 }
 
 func runVedirect(cmd *cobra.Command, args []string) {
