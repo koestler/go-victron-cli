@@ -27,7 +27,7 @@ var discoveryCmd = &cobra.Command{
 	Use:   "discovery",
 	Short: "List all VE.Direct to USB cables.",
 	Long: `List the serial devices of all connected VE.Direct to USB cables, one per line.
-The stable /dev/serial/by-id path is printed if available. Only supported on Linux.`,
+On Linux, the stable /dev/serial/by-id path is printed if available. Only supported on Linux and macOS.`,
 	Args: cobra.NoArgs,
 	Run:  runDiscovery,
 }
