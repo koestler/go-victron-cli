@@ -15,6 +15,8 @@ github.com/koestler/go-victron v0.6.0 h1:UPtt5Nkh5NLlZ5yLmmxjwKKgnQFPqoBsR9iNWu0
 github.com/koestler/go-victron v0.6.0/go.mod h1:g3gbYOQpq+qyQWrDln72Cw9wCsPC8LqSTVsYOgtDJ1M=
 github.com/koestler/go-victron v0.7.0 h1:kVXrib73hqM39RXNfHIOHxe3bJz+bnt1VgoI8QtPsWE=
 github.com/koestler/go-victron v0.7.0/go.mod h1:jPtVvkWW1XbQT4cchlaffE2ofMUcFn9X0D8BUb4lNoI=
+github.com/koestler/go-victron v0.7.1 h1:WyrN7tSYbf/E0dqc6bR1o6REsDF/Lo5OIXAgrTtHNEI=
+github.com/koestler/go-victron v0.7.1/go.mod h1:jPtVvkWW1XbQT4cchlaffE2ofMUcFn9X0D8BUb4lNoI=
 github.com/konsorten/go-windows-terminal-sequences v1.0.1 h1:mweAR1A6xJ3oS2pRaGiHgQ4OO8tzTaLawm8vnODuwDk=
 github.com/konsorten/go-windows-terminal-sequences v1.0.1/go.mod h1:T0+1ngSBFLxvqU3pZ+m/2kptfBszLMUkC4ZK/EgS/cQ=
 github.com/konsorten/go-windows-terminal-sequences v1.0.3 h1:CE8S1cTafDpPvMhIxNJKvHsGVBgn1xWYf1NbHQhywc8=

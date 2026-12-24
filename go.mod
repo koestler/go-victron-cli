@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/go-ble/ble v0.0.0-20240122180141-8c5522f54333
-	github.com/koestler/go-victron v0.7.0
+	github.com/koestler/go-victron v0.7.1
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	github.com/tarm/serial v0.0.0-20180830185346-98f6abe2eb07
