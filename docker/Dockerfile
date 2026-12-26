@@ -2,10 +2,11 @@
 ARG GO_VERSION=1.27.3
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS go-builder
+ARG VERSION
 ARG TARGETARCH
 ARG TARGETVARIANT
 
-RUN apk add git ca-certificates
+RUN apk add ca-certificates
 
 WORKDIR /app
 COPY . /app
