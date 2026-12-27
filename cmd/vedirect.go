@@ -32,7 +32,7 @@ var discoverCmd = &cobra.Command{
 Each cable is opened to report the product and firmware version of the connected VE.Direct device.
 On Linux, the stable /dev/serial/by-id path is printed if available. Only supported on Linux and macOS.`,
 	Args: cobra.NoArgs,
-	Run:  runDiscovery,
+	Run:  runDiscover,
 }
 
 func init() {
@@ -55,7 +55,7 @@ func openPort(name string) (*serial.Port, error) {
 	})
 }
 
-func runDiscovery(cmd *cobra.Command, _ []string) {
+func runDiscover(cmd *cobra.Command, _ []string) {
 	cfg := vedirect.DefaultConfig()
 	if verbose, err := cmd.Flags().GetBool("verbose"); err == nil && verbose {
 		cfg.DebugLogger = log.Default()
@@ -76,7 +76,7 @@ func runDiscovery(cmd *cobra.Command, _ []string) {
 			fmt.Printf("device=%s, error=%s\n", d, err)
 			continue
 		}
-		fmt.Printf("device=%s, product=%s, firmware=%s\n", d, product, firmware)
+		fmt.Printf("%s: product=%s, firmware=%s\n", d, product, firmware)
 	}
 }
 
