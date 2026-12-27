@@ -89,9 +89,9 @@ func identify(ctx context.Context, cfg vedirect.Config, device string) (product,
 		return "", "", fmt.Errorf("error creating device: %w", err)
 	}
 
-	ping, err := vd.Ping(ctx)
+	version, err := vd.FirmwareVersion(ctx)
 	if err != nil {
-		return "", "", fmt.Errorf("ping failed: %w", err)
+		return "", "", fmt.Errorf("cannot get firmware version: %w", err)
 	}
 
 	deviceId, err := vd.GetDeviceId(ctx)
@@ -101,9 +101,9 @@ func identify(ctx context.Context, cfg vedirect.Config, device string) (product,
 
 	p := veproduct.Product(deviceId)
 	if !p.Exists() {
-		return fmt.Sprintf("unknown (0x%X)", deviceId), ping.String(), nil
+		return fmt.Sprintf("unknown (0x%X)", deviceId), version.String(), nil
 	}
-	return p.String(), ping.String(), nil
+	return p.String(), version.String(), nil
 }
 
 func runVedirect(cmd *cobra.Command, args []string) {
