@@ -18,14 +18,14 @@ are published by the CI.
 ## Usage
 ```bash
 go-victron-cli --help
-go-victron-cli vedirect discovery
+go-victron-cli vedirect discover
 go-victron-cli vedirect --device /dev/ttyUSB0
 go-victron-cli veble scan
 go-victron-cli veble decode e675a31ea872=713f401f0b05beb18ec0937768162e4e
 go-victron-cli veble decode --registers e675a31ea872=713f401f0b05beb18ec0937768162e4e
 go-victron-cli veble decode --json e675a31ea872=713f401f0b05beb18ec0937768162e4e | jq .
 ```
-`vedirect discovery` lists the connected VE.Direct to USB cables (Linux and macOS only)
+`vedirect discover` lists the connected VE.Direct to USB cables (Linux and macOS only)
 and reports the product and firmware version of the device connected to each.
 
 `veble decode` prints one line per received packet by default; `-r/--registers` prints each register value separately.
