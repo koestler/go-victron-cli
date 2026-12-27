@@ -12,6 +12,8 @@ github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
 github.com/koestler/go-victron v0.7.1 h1:WyrN7tSYbf/E0dqc6bR1o6REsDF/Lo5OIXAgrTtHNEI=
 github.com/koestler/go-victron v0.7.1/go.mod h1:jPtVvkWW1XbQT4cchlaffE2ofMUcFn9X0D8BUb4lNoI=
+github.com/koestler/go-victron v0.7.2 h1:QtmQQ5pUJI2h7a9LuSeLlJzY386uv9D91mFolfYsIUE=
+github.com/koestler/go-victron v0.7.2/go.mod h1:jPtVvkWW1XbQT4cchlaffE2ofMUcFn9X0D8BUb4lNoI=
 github.com/konsorten/go-windows-terminal-sequences v1.0.1/go.mod h1:T0+1ngSBFLxvqU3pZ+m/2kptfBszLMUkC4ZK/EgS/cQ=
 github.com/mattn/go-colorable v0.1.6/go.mod h1:u6P/XSegPjTcexA+o6vUJrdnUu04hMope9wVRipJSqc=
 github.com/mattn/go-colorable v0.1.16 h1:+2YjeAe7xP1OQbZW1jERPWWCDLlNqFNCvjiqGiAt84A=
