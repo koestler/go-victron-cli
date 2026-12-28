@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -143,22 +142,6 @@ func startScan(
 		adapter.Close()
 		mux.Close()
 	}, nil
-}
-
-// printNowF writes a line to w that starts with the current time followed by the formatted message.
-// The line is written using a single Write call, so lines printed concurrently do not interleave.
-func printNowF(w io.Writer, format string, args ...any) {
-	_, _ = fmt.Fprintf(w, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339Nano)}, args...)...)
-}
-
-// printJSON writes v as a single json line to w using a single Write call.
-func printJSON(w io.Writer, v any) {
-	b, err := json.Marshal(v, veblerecord.JSONOptions)
-	if err != nil {
-		printNowF(os.Stderr, "error encoding json: %s", err)
-		return
-	}
-	_, _ = w.Write(append(b, '\n'))
 }
 
 // printAdvertisement writes a line describing the advertisement to w.
@@ -311,30 +294,10 @@ func runDecode(cmd *cobra.Command, args []string) error {
 	return ctxError(ctx)
 }
 
-// registerJSON is printed by decode --registers --json.
-type registerJSON struct {
-	Time    time.Time
-	Address string
-	Name    string
-	Value   any
-	Unit    string `json:",omitempty"`
-}
-
 // streamRegisters prints all register values of the device until ctx is done, restarting after a lost device or
 // changed product. It returns permanent errors.
 func streamRegisters(ctx context.Context, device *registerapi.BleDevice, address string, jsonOut bool) error {
-	emit := func(v registerapi.RegisterValue, value any, unit string) {
-		if jsonOut {
-			printJSON(os.Stdout, registerJSON{Time: time.Now(), Address: address, Name: v.Name(), Value: value, Unit: unit})
-			return
-		}
-		printNowF(os.Stdout, "%s %s", address, v)
-	}
-	h := registerapi.DefaultValueHandler()
-	h.Number = func(v registerapi.NumberRegisterValue) { emit(v, v.Value(), v.Unit()) }
-	h.Text = func(v registerapi.TextRegisterValue) { emit(v, v.Value(), "") }
-	h.Enum = func(v registerapi.EnumRegisterValue) { emit(v, v.Value(), "") }
-	h.FieldList = func(v registerapi.FieldListValue) { emit(v, v.CommaString(), "") }
+	h := registerPrinter(os.Stdout, jsonOut, address)
 
 	for {
 		err := device.Stream(ctx, h)

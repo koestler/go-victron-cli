@@ -45,6 +45,7 @@ func init() {
 		"io-log", "i", "",
 		"File to write an input/output log to. This is useful to create unit tests.",
 	)
+	addRegisterFlag(vedirectCmd)
 }
 
 func openPort(name string) (*serial.Port, error) {
@@ -113,7 +114,10 @@ func identify(ctx context.Context, cfg vedirect.Config, device string) (product,
 }
 
 func runVedirect(cmd *cobra.Command, _ []string) error {
+	registers, _ := cmd.Flags().GetStringSlice("register")
+
 	cfg := registerapi.DefaultVedirectConfig()
+	cfg.RegisterFilter = registerFilter(registers)
 
 	if verbose, err := cmd.Flags().GetBool("verbose"); err == nil && verbose {
 		cfg.Vedirect.DebugLogger = log.Default()
