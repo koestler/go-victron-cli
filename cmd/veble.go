@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/koestler/go-victron-cli/pkg/addrkey"
@@ -37,12 +35,12 @@ CAP_NET_RAW and CAP_NET_ADMIN capabilities and takes exclusive control of the ad
 On macOS, CoreBluetooth is used, which differs from Linux in two ways: the real MAC addresses are not exposed (devices are
 identified by a UUID instead), and the OS deduplicates / filters advertisements, so fewer duplicates are received and
 sometimes even a packet is missed.`,
+	// makes unknown subcommands an error; without Run, cobra shows the help and exits with 0
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 }
 
 func init() {
-	vebleCmd.PersistentFlags().BoolP("json", "j", false,
-		"Print one json object per line to stdout; all other messages go to stderr.")
-
 	scanCmd.Flags().BoolP("all", "a", false, "Disable the deduplication: print every received Victron advertisement.")
 	scanCmd.Flags().BoolP("non-victron", "n", false, "Also print the advertisements of non-Victron devices. Implies --all.")
 	scanCmd.Flags().BoolP("once", "o", false, "Print each device only once and hide the data.")
@@ -63,7 +61,7 @@ times in a row are only printed once (deduplication). receivedPrevious=N tells h
 --all disables the deduplication, --non-victron also prints the advertisements of non-Victron devices (implies --all)
 and --once prints each device only once without its data.
 With --json, each advertisement is printed as one json object per line to stdout and all other messages go to stderr.`,
-	Run: runScan,
+	RunE: runScan,
 }
 
 var decodeCmd = &cobra.Command{
@@ -77,7 +75,7 @@ register value separately instead.
 With --json, each packet / register value is printed as one json object per line to stdout and all other messages go to stderr.
 Values that are not available are printed as NaN, or null in json.`,
 	Args: cobra.MinimumNArgs(1),
-	Run:  runDecode,
+	RunE: runDecode,
 }
 
 func getLogger(cmd *cobra.Command) velog.Logger {
@@ -96,8 +94,11 @@ type scanOptions struct {
 	handler func(veble.Advertisement) // if not nil, receives the raw advertisements of all devices instead of the mux
 }
 
+// errScanStopped is the cause if scanning ended without an error although nobody stopped it.
+var errScanStopped = errors.New("scanning stopped unexpectedly")
+
 // startScan creates a mux fed by a new bluetooth adapter. The returned stop func releases both.
-// ctx is cancelled with the scan error if scanning stops by itself.
+// ctx is cancelled with the scan error as cause if scanning stops by itself.
 func startScan(
 	cmd *cobra.Command,
 	opts scanOptions,
@@ -111,7 +112,7 @@ func startScan(
 	}
 	mux, err = veblemux.New(muxConfig)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("error creating mux: %w", err)
+		return nil, nil, nil, fmt.Errorf("cannot create mux: %w", err)
 	}
 
 	handler := mux.Handle
@@ -121,26 +122,24 @@ func startScan(
 	adapter, err := goble.NewDefaultAdapter(handler, debugLogger)
 	if err != nil {
 		mux.Close()
-		return nil, nil, nil, fmt.Errorf("error creating adapter: %w", err)
+		return nil, nil, nil, fmt.Errorf("cannot create adapter: %w", err)
 	}
 
-	ctx, cancel := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
-	ctx, cancelCause := context.WithCancelCause(ctx)
+	ctx, cancel := context.WithCancelCause(cmd.Context())
 	go func() {
 		select {
 		case <-adapter.Done():
 			if err := adapter.Err(); err != nil {
-				cancelCause(fmt.Errorf("error while scanning: %w", err))
+				cancel(fmt.Errorf("scanning failed: %w", err))
 			} else {
-				cancelCause(nil)
+				cancel(errScanStopped)
 			}
 		case <-ctx.Done():
 		}
 	}()
 
 	return ctx, mux, func() {
-		cancelCause(nil)
-		cancel()
+		cancel(nil)
 		adapter.Close()
 		mux.Close()
 	}, nil
@@ -183,7 +182,7 @@ type advertisementJSON struct {
 	veble.DedupAdvertisement
 }
 
-func runScan(cmd *cobra.Command, _ []string) {
+func runScan(cmd *cobra.Command, _ []string) error {
 	all, _ := cmd.Flags().GetBool("all")
 	nonVictron, _ := cmd.Flags().GetBool("non-victron")
 	once, _ := cmd.Flags().GetBool("once")
@@ -205,8 +204,7 @@ func runScan(cmd *cobra.Command, _ []string) {
 	}
 	ctx, mux, stop, err := startScan(cmd, opts)
 	if err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return err
 	}
 	defer stop()
 
@@ -224,11 +222,10 @@ func runScan(cmd *cobra.Command, _ []string) {
 	for {
 		select {
 		case <-ctx.Done():
-			printCtxError(ctx)
-			return
+			return ctxError(ctx)
 		case a, ok := <-advertisements:
 			if !ok {
-				return
+				return nil
 			}
 			if once {
 				k := a.Address + "/" + a.Name
@@ -249,14 +246,15 @@ func runScan(cmd *cobra.Command, _ []string) {
 	}
 }
 
-// printCtxError prints why ctx ended unless it was a regular abort by the user.
-func printCtxError(ctx context.Context) {
-	if err := context.Cause(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		_, _ = fmt.Fprintln(os.Stderr, err)
+// ctxError returns why ctx ended, or nil if it was a regular abort by the user.
+func ctxError(ctx context.Context) error {
+	if err := context.Cause(ctx); !errors.Is(err, context.Canceled) {
+		return err
 	}
+	return nil
 }
 
-func runDecode(cmd *cobra.Command, args []string) {
+func runDecode(cmd *cobra.Command, args []string) error {
 	registers, _ := cmd.Flags().GetBool("registers")
 	jsonOut, _ := cmd.Flags().GetBool("json")
 	logger := getLogger(cmd)
@@ -265,16 +263,14 @@ func runDecode(cmd *cobra.Command, args []string) {
 	for _, arg := range args {
 		p, err := addrkey.ParsePair(arg)
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, "error parsing mac key pair:", err)
-			os.Exit(2)
+			return fmt.Errorf("cannot parse argument %q: %w", arg, err)
 		}
 		pairs = append(pairs, p)
 	}
 
 	ctx, mux, stop, err := startScan(cmd, scanOptions{})
 	if err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return err
 	}
 	defer stop()
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -296,8 +292,7 @@ func runDecode(cmd *cobra.Command, args []string) {
 
 		device, err := registerapi.NewBle(cfg, mux)
 		if err != nil {
-			_, _ = fmt.Fprintf(os.Stderr, "error creating device %s: %s\n", p.Address, err)
-			os.Exit(2)
+			return fmt.Errorf("cannot create device %s: %w", p.Address, err)
 		}
 		run = append(run, func() error { return streamRegisters(ctx, device, p.Address, jsonOut) })
 	}
@@ -313,7 +308,7 @@ func runDecode(cmd *cobra.Command, args []string) {
 		})
 	}
 	wg.Wait()
-	printCtxError(ctx)
+	return ctxError(ctx)
 }
 
 // registerJSON is printed by decode --registers --json.

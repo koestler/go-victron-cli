@@ -2,8 +2,8 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
 
 	"github.com/koestler/go-victron-cli/pkg/veserial"
 	"github.com/koestler/go-victron/registerapi"
@@ -22,7 +22,7 @@ var vedirectCmd = &cobra.Command{
 	Short: "Connect to VE.Direct device.",
 	Long: `Connect to VE.Direct device, sends a ping, gets the device id and uses it to get the product type.
 Then it uses the register list to fetch all known registers and outputs its values.`,
-	Run: runVedirect,
+	RunE: runVedirect,
 }
 
 var discoverCmd = &cobra.Command{
@@ -32,7 +32,7 @@ var discoverCmd = &cobra.Command{
 Each cable is opened to report the product and firmware version of the connected VE.Direct device.
 On Linux, the stable /dev/serial/by-id path is printed if available. Only supported on Linux and macOS.`,
 	Args: cobra.NoArgs,
-	Run:  runDiscover,
+	RunE: runDiscover,
 }
 
 func init() {
@@ -55,7 +55,7 @@ func openPort(name string) (*serial.Port, error) {
 	})
 }
 
-func runDiscover(cmd *cobra.Command, _ []string) {
+func runDiscover(cmd *cobra.Command, _ []string) error {
 	cfg := vedirect.DefaultConfig()
 	if verbose, err := cmd.Flags().GetBool("verbose"); err == nil && verbose {
 		cfg.DebugLogger = log.Default()
@@ -63,21 +63,23 @@ func runDiscover(cmd *cobra.Command, _ []string) {
 
 	devices, err := veserial.List()
 	if err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, "error discovering devices:", err)
-		os.Exit(2)
+		return fmt.Errorf("cannot discover devices: %w", err)
 	}
 	if len(devices) == 0 {
-		_, _ = fmt.Fprintln(os.Stderr, "error: no devices found")
-		os.Exit(2)
+		return errors.New("no devices found")
 	}
 	for _, d := range devices {
 		product, firmware, err := identify(cmd.Context(), cfg, d)
+		if cmd.Context().Err() != nil {
+			return nil
+		}
 		if err != nil {
 			fmt.Printf("device=%s, error=%s\n", d, err)
 			continue
 		}
 		fmt.Printf("%s: product=%s, firmware=%s\n", d, product, firmware)
 	}
+	return nil
 }
 
 // identify opens the serial device and asks the connected VE.Direct device for its product and firmware version.
@@ -110,7 +112,7 @@ func identify(ctx context.Context, cfg vedirect.Config, device string) (product,
 	return p.String(), version.String(), nil
 }
 
-func runVedirect(cmd *cobra.Command, args []string) {
+func runVedirect(cmd *cobra.Command, _ []string) error {
 	cfg := registerapi.DefaultVedirectConfig()
 
 	if verbose, err := cmd.Flags().GetBool("verbose"); err == nil && verbose {
@@ -120,8 +122,7 @@ func runVedirect(cmd *cobra.Command, args []string) {
 	if ioLog, err := cmd.Flags().GetString("io-log"); err == nil && ioLog != "" {
 		fl, err := vedirect.NewFileLogger(ioLog)
 		if err != nil {
-			fmt.Printf("error creating io log file: %s\n", err)
-			return
+			return err
 		}
 		defer fl.Close() //nolint:errcheck
 		cfg.Vedirect.IoLogger = fl
@@ -131,23 +132,20 @@ func runVedirect(cmd *cobra.Command, args []string) {
 	serialDevice := cmd.Flag("device").Value.String()
 	port, err := openPort(serialDevice)
 	if err != nil {
-		fmt.Printf("error opening port %s: %s\n", serialDevice, err)
-		return
+		return fmt.Errorf("cannot open port %s: %w", serialDevice, err)
 	}
 	defer port.Close() //nolint:errcheck
 
 	device, err := registerapi.NewVedirect(cfg, port)
 	if err != nil {
-		fmt.Printf("error creating device: %s\n", err)
-		return
+		return fmt.Errorf("cannot create device: %w", err)
 	}
 
 	time1 := time.Now()
 
 	values, err := device.FetchAll(cmd.Context())
 	if err != nil {
-		fmt.Printf("error fetching registers: %s\n", err)
-		return
+		return fmt.Errorf("cannot fetch registers: %w", err)
 	}
 
 	time2 := time.Now()
@@ -163,4 +161,5 @@ func runVedirect(cmd *cobra.Command, args []string) {
 	for _, l := range list {
 		fmt.Println(l)
 	}
+	return nil
 }
