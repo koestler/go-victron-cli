@@ -4,31 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"sync"
-	"time"
 
 	"github.com/koestler/go-victron-cli/pkg/addrkey"
 	"github.com/koestler/go-victron-cli/pkg/goble"
-	"github.com/koestler/go-victron/registerapi"
 	"github.com/koestler/go-victron/veble"
 	"github.com/koestler/go-victron/veblemux"
-	"github.com/koestler/go-victron/veblerecord"
-	"github.com/koestler/go-victron/veconst"
 	"github.com/koestler/go-victron/velog"
-	"github.com/koestler/go-victron/veproduct"
 	"github.com/spf13/cobra"
 )
-
-// streamRetryDelay is the pause before a lost device is streamed again.
-const streamRetryDelay = time.Second
 
 // newVebleCmd returns the command to access BLE devices.
 func newVebleCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "veble",
 		Short: "Interact with Victron devices over bluetooth.",
-		Long: `Can list the received Victron devices and decrypt messages given the mac and decryption key.
+		Long: `Can list the received Victron devices and decrypt their messages given the address and encryption key.
 On Linux, the hci0 device is accessed directly using a raw HCI socket. This requires root or the
 CAP_NET_RAW and CAP_NET_ADMIN capabilities and takes exclusive control of the adapter (bluetoothd loses access while running).
 On macOS, CoreBluetooth is used, which differs from Linux in two ways: the real MAC addresses are not exposed (devices are
@@ -40,27 +30,9 @@ sometimes even a packet is missed.`,
 	}
 
 	cmd.AddCommand(newVebleDiscoverCmd())
+	cmd.AddCommand(newVebleFetchallCmd())
+	cmd.AddCommand(newVebleStreamCmd())
 	cmd.AddCommand(newVebleDecodeCmd())
-	return cmd
-}
-
-// newVebleDecodeCmd returns the command to decode the packets of the given devices.
-func newVebleDecodeCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "decode MAC=KEY...",
-		Short: "Decode all message from a specific Victron devices.",
-		Long: `Decrypt and decode all messages from a specific Victron devices given their address and encryption key.
-Supply arguments in the form MAC=KEY as shown in the Victron Energy App. E.g. e675a31ea872=713f401f0b05beb18ec0937768162e4e
-On macOS, CoreBluetooth hides MAC addresses; use the device UUID shown by "veble discover" (with or without dashes) instead of the MAC.
-Only the given devices are shown. By default, one line is printed per received packet. Use --registers to print each
-register value separately instead.
-With --json, each packet / register value is printed as one json object per line to stdout and all other messages go to stderr.
-Values that are not available are printed as NaN, or null in json.`,
-		Args: cobra.MinimumNArgs(1),
-		RunE: runDecode,
-	}
-
-	cmd.Flags().BoolP("registers", "r", false, "Print each register value separately instead of one line per packet.")
 	return cmd
 }
 
@@ -131,145 +103,19 @@ func startScan(
 	}, nil
 }
 
-func runDecode(cmd *cobra.Command, args []string) error {
-	registers, _ := cmd.Flags().GetBool("registers")
-	jsonOut, _ := cmd.Flags().GetBool("json")
-	logger := getLogger(cmd)
+// addressKeyHelp describes the arguments shared by all commands that decrypt packets.
+const addressKeyHelp = `Supply arguments in the form ADDRESS=KEY as shown in the Victron Energy App. E.g. e675a31ea872=713f401f0b05beb18ec0937768162e4e
+On macOS, CoreBluetooth hides MAC addresses; use the device UUID shown by "veble discover" (with or without dashes) instead.`
 
+// parsePairs parses arguments in the form ADDRESS=KEY.
+func parsePairs(args []string) ([]addrkey.Pair, error) {
 	pairs := make([]addrkey.Pair, 0, len(args))
 	for _, arg := range args {
 		p, err := addrkey.ParsePair(arg)
 		if err != nil {
-			return fmt.Errorf("cannot parse argument %q: %w", arg, err)
+			return nil, fmt.Errorf("cannot parse argument %q: %w", arg, err)
 		}
 		pairs = append(pairs, p)
 	}
-
-	ctx, mux, stop, err := startScan(cmd, scanOptions{})
-	if err != nil {
-		return err
-	}
-	defer stop()
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-
-	run := make([]func() error, 0, len(pairs))
-	for _, p := range pairs {
-		if !registers {
-			run = append(run, func() error { streamPackets(ctx, mux, p, logger, jsonOut); return nil })
-			continue
-		}
-
-		cfg := registerapi.DefaultBleConfig()
-		cfg.Address = p.Address
-		cfg.EncryptionKey = p.Key
-		cfg.DebugLogger = logger
-		cfg.OnConnect = func(pr veproduct.Product) { printNowF(os.Stderr, "%s: connected to %s", p.Address, pr) }
-		cfg.OnRecoverableError = func(err error) { printNowF(os.Stderr, "%s: error: %s", p.Address, err) }
-
-		device, err := registerapi.NewBle(cfg, mux)
-		if err != nil {
-			return fmt.Errorf("cannot create device %s: %w", p.Address, err)
-		}
-		run = append(run, func() error { return streamRegisters(ctx, device, p.Address, jsonOut) })
-	}
-
-	_, _ = fmt.Fprintln(os.Stderr, "Showing received packets. Press ctrl+c to abort...")
-
-	var wg sync.WaitGroup
-	for _, f := range run {
-		wg.Go(func() {
-			if err := f(); err != nil {
-				cancel(err)
-			}
-		})
-	}
-	wg.Wait()
-	return ctxError(ctx)
-}
-
-// streamRegisters prints all register values of the device until ctx is done, restarting after a lost device or
-// changed product. It returns permanent errors.
-func streamRegisters(ctx context.Context, device *registerapi.BleDevice, address string, jsonOut bool) error {
-	h := registerPrinter(os.Stdout, jsonOut, address)
-
-	for {
-		err := device.Stream(ctx, h)
-		switch {
-		case ctx.Err() != nil:
-			return nil
-		case errors.Is(err, registerapi.ErrDeviceLost), errors.Is(err, registerapi.ErrProductChanged):
-			printNowF(os.Stderr, "%s: %s, retrying", address, err)
-		default:
-			return fmt.Errorf("%s: %w", address, err)
-		}
-
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(streamRetryDelay):
-		}
-	}
-}
-
-// packetJSON is printed by decode --json.
-type packetJSON struct {
-	Time time.Time
-	veble.DedupAdvertisement
-	RecordType veconst.BleRecordType
-	Record     any
-}
-
-// streamPackets prints every advertisement of the device with its decoded record until ctx is done.
-// It decodes the advertisements itself since registerapi delivers single registers instead of records.
-func streamPackets(ctx context.Context, mux *veblemux.Mux, p addrkey.Pair, logger velog.Logger, jsonOut bool) {
-	ch, unsubscribe := mux.Subscribe(p.Address)
-	defer unsubscribe()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case a, ok := <-ch:
-			if !ok {
-				return
-			}
-
-			recordType, record, err := decodeRecord(a.Advertisement, p.Key, logger)
-			if err != nil {
-				// Victron devices also advertise other manufacturer data than instant readout frames
-				if errors.Is(err, veble.ErrInvalidPrefix) {
-					logger.Printf("ignoring advertisement from %s: %s", p.Address, err)
-					continue
-				}
-				printNowF(os.Stderr, "%s: error: %s", p.Address, err)
-				continue
-			}
-
-			if jsonOut {
-				printJSON(os.Stdout, packetJSON{Time: time.Now(), DedupAdvertisement: a, RecordType: recordType, Record: record})
-				continue
-			}
-			printNowF(os.Stdout, "address=%s, RSSI=%d, name=%s, receivedPrevious=%d, recordType=%s\n%v",
-				a.Address, a.RSSI, a.Name, a.PrevReceivedCount, recordType, record)
-		}
-	}
-}
-
-func decodeRecord(a veble.Advertisement, key []byte, logger velog.Logger) (veconst.BleRecordType, any, error) {
-	ef, err := a.Decode(logger)
-	if err != nil {
-		return 0, nil, fmt.Errorf("error decoding frame: %w", err)
-	}
-
-	df, err := veble.DecryptFrame(ef, key, logger)
-	if err != nil {
-		return 0, nil, fmt.Errorf("error decrypting frame: %w", err)
-	}
-
-	record, err := veblerecord.Decode(df.RecordType, df.DecryptedBytes)
-	if err != nil {
-		return 0, nil, fmt.Errorf("error decoding record: %w", err)
-	}
-	return df.RecordType, record, nil
+	return pairs, nil
 }
