@@ -24,57 +24,65 @@ import (
 // streamRetryDelay is the pause before a lost device is streamed again.
 const streamRetryDelay = time.Second
 
-// vebleCmd defines the command to access BLE devices
-var vebleCmd = &cobra.Command{
-	Use:   "veble",
-	Short: "Interact with Victron devices over bluetooth.",
-	Long: `Can list Victron received devices and decrypt messages given the mac and decryption key.
+// newVebleCmd returns the command to access BLE devices.
+func newVebleCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "veble",
+		Short: "Interact with Victron devices over bluetooth.",
+		Long: `Can list Victron received devices and decrypt messages given the mac and decryption key.
 On Linux, the hci0 device is accessed directly using a raw HCI socket. This requires root or the
 CAP_NET_RAW and CAP_NET_ADMIN capabilities and takes exclusive control of the adapter (bluetoothd loses access while running).
 On macOS, CoreBluetooth is used, which differs from Linux in two ways: the real MAC addresses are not exposed (devices are
 identified by a UUID instead), and the OS deduplicates / filters advertisements, so fewer duplicates are received and
 sometimes even a packet is missed.`,
-	// makes unknown subcommands an error; without Run, cobra shows the help and exits with 0
-	Args: cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+		// makes unknown subcommands an error; without Run, cobra shows the help and exits with 0
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
+
+	cmd.AddCommand(newVebleScanCmd())
+	cmd.AddCommand(newVebleDecodeCmd())
+	return cmd
 }
 
-func init() {
-	scanCmd.Flags().BoolP("all", "a", false, "Disable the deduplication: print every received Victron advertisement.")
-	scanCmd.Flags().BoolP("non-victron", "n", false, "Also print the advertisements of non-Victron devices. Implies --all.")
-	scanCmd.Flags().BoolP("once", "o", false, "Print each device only once and hide the data.")
-
-	decodeCmd.Flags().BoolP("registers", "r", false, "Print each register value separately instead of one line per packet.")
-
-	vebleCmd.AddCommand(scanCmd)
-	vebleCmd.AddCommand(decodeCmd)
-	rootCmd.AddCommand(vebleCmd)
-}
-
-var scanCmd = &cobra.Command{
-	Use:   "scan",
-	Short: "Scan for Victron devices.",
-	Long: `Scan for Victron devices and list them using the default bluetooth adapter.
+// newVebleScanCmd returns the command to list the received devices.
+func newVebleScanCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "scan",
+		Short: "Scan for Victron devices.",
+		Long: `Scan for Victron devices and list them using the default bluetooth adapter.
 By default, every advertisement is printed with its data, but identical packets that the device sends several
 times in a row are only printed once (deduplication). receivedPrevious=N tells how often the previous packet was received.
 --all disables the deduplication, --non-victron also prints the advertisements of non-Victron devices (implies --all)
 and --once prints each device only once without its data.
 With --json, each advertisement is printed as one json object per line to stdout and all other messages go to stderr.`,
-	RunE: runScan,
+		RunE: runScan,
+	}
+
+	cmd.Flags().BoolP("all", "a", false, "Disable the deduplication: print every received Victron advertisement.")
+	cmd.Flags().BoolP("non-victron", "n", false, "Also print the advertisements of non-Victron devices. Implies --all.")
+	cmd.Flags().BoolP("once", "o", false, "Print each device only once and hide the data.")
+	return cmd
 }
 
-var decodeCmd = &cobra.Command{
-	Use:   "decode MAC=KEY...",
-	Short: "Decode all message from a specific Victron devices.",
-	Long: `Decrypt and decode all messages from a specific Victron devices given their address and encryption key.
+// newVebleDecodeCmd returns the command to decode the packets of the given devices.
+func newVebleDecodeCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "decode MAC=KEY...",
+		Short: "Decode all message from a specific Victron devices.",
+		Long: `Decrypt and decode all messages from a specific Victron devices given their address and encryption key.
 Supply arguments in the form MAC=KEY as shown in the Victron Energy App. E.g. e675a31ea872=713f401f0b05beb18ec0937768162e4e
 On macOS, CoreBluetooth hides MAC addresses; use the device UUID shown by "veble scan" (with or without dashes) instead of the MAC.
 Only the given devices are shown. By default, one line is printed per received packet. Use --registers to print each
 register value separately instead.
 With --json, each packet / register value is printed as one json object per line to stdout and all other messages go to stderr.
 Values that are not available are printed as NaN, or null in json.`,
-	Args: cobra.MinimumNArgs(1),
-	RunE: runDecode,
+		Args: cobra.MinimumNArgs(1),
+		RunE: runDecode,
+	}
+
+	cmd.Flags().BoolP("registers", "r", false, "Print each register value separately instead of one line per packet.")
+	return cmd
 }
 
 func getLogger(cmd *cobra.Command) velog.Logger {
@@ -227,14 +235,6 @@ func runScan(cmd *cobra.Command, _ []string) error {
 			}
 		}
 	}
-}
-
-// ctxError returns why ctx ended, or nil if it was a regular abort by the user.
-func ctxError(ctx context.Context) error {
-	if err := context.Cause(ctx); !errors.Is(err, context.Canceled) {
-		return err
-	}
-	return nil
 }
 
 func runDecode(cmd *cobra.Command, args []string) error {
