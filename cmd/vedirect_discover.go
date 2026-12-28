@@ -92,9 +92,5 @@ func identify(ctx context.Context, cfg vedirect.Config, device string) (product,
 		return "", "", fmt.Errorf("cannot get device id: %w", err)
 	}
 
-	p := veproduct.Product(deviceId)
-	if !p.Exists() {
-		return fmt.Sprintf("unknown (0x%X)", deviceId), version.String(), nil
-	}
-	return p.String(), version.String(), nil
+	return productName(veproduct.Product(deviceId)), version.String(), nil
 }

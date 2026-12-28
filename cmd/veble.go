@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"sync"
 	"time"
@@ -29,7 +28,7 @@ func newVebleCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "veble",
 		Short: "Interact with Victron devices over bluetooth.",
-		Long: `Can list Victron received devices and decrypt messages given the mac and decryption key.
+		Long: `Can list the received Victron devices and decrypt messages given the mac and decryption key.
 On Linux, the hci0 device is accessed directly using a raw HCI socket. This requires root or the
 CAP_NET_RAW and CAP_NET_ADMIN capabilities and takes exclusive control of the adapter (bluetoothd loses access while running).
 On macOS, CoreBluetooth is used, which differs from Linux in two ways: the real MAC addresses are not exposed (devices are
@@ -40,28 +39,8 @@ sometimes even a packet is missed.`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 
-	cmd.AddCommand(newVebleScanCmd())
+	cmd.AddCommand(newVebleDiscoverCmd())
 	cmd.AddCommand(newVebleDecodeCmd())
-	return cmd
-}
-
-// newVebleScanCmd returns the command to list the received devices.
-func newVebleScanCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "scan",
-		Short: "Scan for Victron devices.",
-		Long: `Scan for Victron devices and list them using the default bluetooth adapter.
-By default, every advertisement is printed with its data, but identical packets that the device sends several
-times in a row are only printed once (deduplication). receivedPrevious=N tells how often the previous packet was received.
---all disables the deduplication, --non-victron also prints the advertisements of non-Victron devices (implies --all)
-and --once prints each device only once without its data.
-With --json, each advertisement is printed as one json object per line to stdout and all other messages go to stderr.`,
-		RunE: runScan,
-	}
-
-	cmd.Flags().BoolP("all", "a", false, "Disable the deduplication: print every received Victron advertisement.")
-	cmd.Flags().BoolP("non-victron", "n", false, "Also print the advertisements of non-Victron devices. Implies --all.")
-	cmd.Flags().BoolP("once", "o", false, "Print each device only once and hide the data.")
 	return cmd
 }
 
@@ -72,7 +51,7 @@ func newVebleDecodeCmd() *cobra.Command {
 		Short: "Decode all message from a specific Victron devices.",
 		Long: `Decrypt and decode all messages from a specific Victron devices given their address and encryption key.
 Supply arguments in the form MAC=KEY as shown in the Victron Energy App. E.g. e675a31ea872=713f401f0b05beb18ec0937768162e4e
-On macOS, CoreBluetooth hides MAC addresses; use the device UUID shown by "veble scan" (with or without dashes) instead of the MAC.
+On macOS, CoreBluetooth hides MAC addresses; use the device UUID shown by "veble discover" (with or without dashes) instead of the MAC.
 Only the given devices are shown. By default, one line is printed per received packet. Use --registers to print each
 register value separately instead.
 With --json, each packet / register value is printed as one json object per line to stdout and all other messages go to stderr.
@@ -150,91 +129,6 @@ func startScan(
 		adapter.Close()
 		mux.Close()
 	}, nil
-}
-
-// printAdvertisement writes a line describing the advertisement to w.
-func printAdvertisement(w io.Writer, a veble.DedupAdvertisement, withData, withReceived bool) {
-	format := "address=%s, RSSI=%d, name=%s"
-	args := []any{a.Address, a.RSSI, a.Name}
-	if withData {
-		format += ", data=%x"
-		args = append(args, a.ManufacturerData)
-	}
-	if withReceived {
-		format += ", receivedPrevious=%d"
-		args = append(args, a.PrevReceivedCount)
-	}
-	printNowF(w, format, args...)
-}
-
-// advertisementJSON is printed by scan --json.
-type advertisementJSON struct {
-	Time time.Time
-	veble.DedupAdvertisement
-}
-
-func runScan(cmd *cobra.Command, _ []string) error {
-	all, _ := cmd.Flags().GetBool("all")
-	nonVictron, _ := cmd.Flags().GetBool("non-victron")
-	once, _ := cmd.Flags().GetBool("once")
-	jsonOut, _ := cmd.Flags().GetBool("json")
-	all = all || nonVictron
-
-	opts := scanOptions{noDedup: all}
-	var advertisements <-chan veble.DedupAdvertisement
-	if nonVictron {
-		// the handler is called concurrently by go-ble; funnel everything into the loop below
-		ch := make(chan veble.DedupAdvertisement, 1024)
-		advertisements = ch
-		opts.handler = func(a veble.Advertisement) {
-			select {
-			case ch <- veble.DedupAdvertisement{Advertisement: a}:
-			default: // drop when the output cannot keep up instead of blocking go-ble
-			}
-		}
-	}
-	ctx, mux, stop, err := startScan(cmd, opts)
-	if err != nil {
-		return err
-	}
-	defer stop()
-
-	if nonVictron {
-		_, _ = fmt.Fprintln(os.Stderr, "Scanning for all bluetooth devices. Press ctrl+c to abort...")
-	} else {
-		unmatched, unsubscribe := mux.Unmatched()
-		defer unsubscribe()
-		advertisements = unmatched
-		_, _ = fmt.Fprintln(os.Stderr, "Scanning for Victron devices. Press ctrl+c to abort...")
-	}
-
-	// with once, print each device once; again if its name becomes known later
-	seen := make(map[string]struct{})
-	for {
-		select {
-		case <-ctx.Done():
-			return ctxError(ctx)
-		case a, ok := <-advertisements:
-			if !ok {
-				return nil
-			}
-			if once {
-				k := a.Address + "/" + a.Name
-				if _, ok := seen[k]; ok {
-					continue
-				}
-				seen[k] = struct{}{}
-			}
-			switch {
-			case jsonOut:
-				printJSON(os.Stdout, advertisementJSON{Time: time.Now(), DedupAdvertisement: a})
-			case once:
-				printAdvertisement(os.Stdout, a, false, false)
-			default:
-				printAdvertisement(os.Stdout, a, true, !all)
-			}
-		}
-	}
 }
 
 func runDecode(cmd *cobra.Command, args []string) error {
