@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newRootCmd returns the base command including all subcommands.
 func newRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "go-victron-cli",
@@ -18,7 +17,6 @@ func newRootCmd() *cobra.Command {
 		Long: `This is a simple command line interface to connect to Victron devices over VE.Direct or via BLE.
 It is mainly intended to be used for debugging and testing purposes.`,
 		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
-			// the arguments are valid at this point: do not print the usage on runtime errors
 			cmd.SilenceUsage = true
 		},
 	}
@@ -32,7 +30,6 @@ It is mainly intended to be used for debugging and testing purposes.`,
 	return cmd
 }
 
-// exitCodeError is used for all errors, including invalid arguments.
 const exitCodeError = 2
 
 // Execute runs the command given on the command line. Its context is cancelled by SIGINT / SIGTERM.

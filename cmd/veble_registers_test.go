@@ -89,7 +89,6 @@ func TestStreamBleRegistersOneEnds(t *testing.T) {
 		go func() { done <- streamBleRegisters(ctx, mux, cfgs, &out, &errOut, false) }()
 		synctest.Wait()
 
-		// bb is silent
 		for iv := range uint16(4) {
 			mux.Handle(solarAdvertisement(t, "aa", iv))
 			time.Sleep(5 * time.Second)
