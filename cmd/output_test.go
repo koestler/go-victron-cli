@@ -76,8 +76,8 @@ func TestPrintRegister(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var text, json output
-			printRegister(&text, false, "/dev/ttyUSB0", tt.value)
-			printRegister(&json, true, "/dev/ttyUSB0", tt.value)
+			printRegister(&text, false, true, "/dev/ttyUSB0", tt.value)
+			printRegister(&json, true, true, "/dev/ttyUSB0", tt.value)
 			assert.Equal(t, []string{tt.text}, text.lines())
 			assert.Equal(t, []string{tt.json}, json.lines())
 		})

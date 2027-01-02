@@ -19,7 +19,7 @@ func newVebleFetchallCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "fetchall ADDRESS=KEY",
 		Short: "Fetch all registers of a Victron device once.",
-		Long: `Wait for a packet of the given Victron device that can be decoded and print its registers, one value per line.
+		Long: `Wait for a packet of the given Victron device (exactly one) that can be decoded and print its registers, one value per line.
 ` + addressKeyHelp,
 		Args: cobra.ExactArgs(1),
 		RunE: runVebleFetchall,
@@ -33,9 +33,9 @@ func newVebleFetchallCmd() *cobra.Command {
 // newVebleStreamCmd returns the command to show the registers of the given devices continuously.
 func newVebleStreamCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "stream ADDRESS=KEY...",
+		Use:   "stream ADDRESS=KEY [ADDRESS=KEY...]",
 		Short: "Continuously show the registers of Victron devices.",
-		Long: `Print the registers of every received packet of the given Victron devices, one value per line, until ctrl+c is pressed.
+		Long: `Print the registers of every received packet of one or more Victron devices, one value per line, until ctrl+c is pressed.
 The stream of a device ends when no packet that can be decoded is received in time; the other devices continue.
 ` + addressKeyHelp,
 		Args: cobra.MinimumNArgs(1),
@@ -103,7 +103,7 @@ func fetchBleRegisters(
 		return fmt.Errorf("cannot fetch registers of %s: %w", cfg.Address, err)
 	}
 	for _, v := range values.GetList() {
-		printRegister(w, jsonOut, cfg.Address, v)
+		printRegister(w, jsonOut, false, cfg.Address, v)
 	}
 	return nil
 }
@@ -156,7 +156,7 @@ func streamBleRegisters(
 	for i, device := range devices {
 		address := cfgs[i].Address
 		wg.Go(func() {
-			err := device.Stream(ctx, registerPrinter(w, jsonOut, address))
+			err := device.Stream(ctx, registerPrinter(w, jsonOut, len(cfgs) > 1, address))
 			if ctx.Err() == nil {
 				printNowF(errW, "%s: stream ended: %s", address, err)
 			}

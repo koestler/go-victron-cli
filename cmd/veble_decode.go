@@ -22,9 +22,9 @@ import (
 // It showcases how to use the library without registerapi.
 func newVebleDecodeCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "decode ADDRESS=KEY...",
+		Use:   "decode ADDRESS=KEY [ADDRESS=KEY...]",
 		Short: "Decode the packets of Victron devices.",
-		Long: `Decrypt and decode all packets of the given Victron devices until ctrl+c is pressed. Each packet is printed as a whole;
+		Long: `Decrypt and decode all packets of one or more Victron devices until ctrl+c is pressed. Each packet is printed as a whole;
 use "veble stream" to print each register separately.
 ` + addressKeyHelp + `
 Identical packets that the device sends several times in a row are only printed once (deduplication).

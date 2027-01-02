@@ -38,9 +38,15 @@ type registerJSON struct {
 }
 
 // printRegister writes a register value of the device as a single text or json line to w.
-func printRegister(w io.Writer, jsonOut bool, device string, v registerapi.RegisterValue) {
+// The text line only contains the device if textDevice is set, which is needed when several devices share the output.
+// The json line always contains it.
+func printRegister(w io.Writer, jsonOut, textDevice bool, device string, v registerapi.RegisterValue) {
 	if !jsonOut {
-		printNowF(w, "%s %s", device, v)
+		if textDevice {
+			printNowF(w, "%s %s", device, v)
+		} else {
+			printNowF(w, "%s", v)
+		}
 		return
 	}
 
@@ -55,12 +61,12 @@ func printRegister(w io.Writer, jsonOut bool, device string, v registerapi.Regis
 }
 
 // registerPrinter returns a handler that passes every received value to printRegister.
-func registerPrinter(w io.Writer, jsonOut bool, device string) registerapi.ValueHandler {
+func registerPrinter(w io.Writer, jsonOut, textDevice bool, device string) registerapi.ValueHandler {
 	h := registerapi.DefaultValueHandler()
-	h.Number = func(v registerapi.NumberRegisterValue) { printRegister(w, jsonOut, device, v) }
-	h.Text = func(v registerapi.TextRegisterValue) { printRegister(w, jsonOut, device, v) }
-	h.Enum = func(v registerapi.EnumRegisterValue) { printRegister(w, jsonOut, device, v) }
-	h.FieldList = func(v registerapi.FieldListValue) { printRegister(w, jsonOut, device, v) }
+	h.Number = func(v registerapi.NumberRegisterValue) { printRegister(w, jsonOut, textDevice, device, v) }
+	h.Text = func(v registerapi.TextRegisterValue) { printRegister(w, jsonOut, textDevice, device, v) }
+	h.Enum = func(v registerapi.EnumRegisterValue) { printRegister(w, jsonOut, textDevice, device, v) }
+	h.FieldList = func(v registerapi.FieldListValue) { printRegister(w, jsonOut, textDevice, device, v) }
 	return h
 }
 

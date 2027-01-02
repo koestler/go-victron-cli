@@ -15,7 +15,7 @@ func newVedirectFetchallCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "fetchall DEVICE",
 		Short: "Fetch all registers of a VE.Direct device once.",
-		Long: `Connect to the VE.Direct device at the given serial device, e.g. /dev/ttyUSB0, and identify its product.
+		Long: `Connect to the VE.Direct device at the given serial device (exactly one), e.g. /dev/ttyUSB0, and identify its product.
 Then fetch all registers known for this product once and print one value per line.`,
 		Args: cobra.ExactArgs(1),
 		RunE: runVedirectFetchall,
@@ -31,7 +31,7 @@ func newVedirectStreamCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "stream DEVICE",
 		Short: "Continuously show the registers of a VE.Direct device.",
-		Long: `Connect to the VE.Direct device at the given serial device, e.g. /dev/ttyUSB0, and identify its product.
+		Long: `Connect to the VE.Direct device at the given serial device (exactly one), e.g. /dev/ttyUSB0, and identify its product.
 Then poll all registers known for this product and print one value per line until ctrl+c is pressed or the device is lost.
 Registers that never change, such as the serial number, are only read once at the start.`,
 		Args: cobra.ExactArgs(1),
@@ -75,7 +75,7 @@ func runVedirectFetchall(cmd *cobra.Command, args []string) error {
 
 	list := values.GetList()
 	for _, v := range list {
-		printRegister(os.Stdout, jsonOut, name, v)
+		printRegister(os.Stdout, jsonOut, false, name, v)
 	}
 	_, _ = fmt.Fprintf(os.Stderr, "fetched %d registers, initialization took: %s, fetching took: %s\n",
 		len(list), time1.Sub(time0), time2.Sub(time1))
@@ -99,7 +99,7 @@ func runVedirectStream(cmd *cobra.Command, args []string) error {
 	}
 	defer stop()
 
-	err = device.Stream(cmd.Context(), registerPrinter(os.Stdout, jsonOut, name))
+	err = device.Stream(cmd.Context(), registerPrinter(os.Stdout, jsonOut, false, name))
 	if cmd.Context().Err() != nil {
 		return ctxError(cmd.Context())
 	}
