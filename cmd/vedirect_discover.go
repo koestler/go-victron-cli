@@ -13,7 +13,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newVedirectDiscoverCmd returns the command to list the VE.Direct to USB cables.
 func newVedirectDiscoverCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "discover",
@@ -55,7 +54,6 @@ type cableJSON struct {
 	Error    string `json:",omitempty"`
 }
 
-// printCable writes a single text or json line to w. product and firmware are ignored if err is set.
 func printCable(w io.Writer, jsonOut bool, device, product, firmware string, err error) {
 	switch {
 	case jsonOut && err != nil:

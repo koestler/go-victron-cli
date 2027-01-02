@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newVedirectFetchallCmd returns the command to fetch all registers once.
 func newVedirectFetchallCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "fetchall DEVICE",
@@ -26,7 +25,6 @@ Then fetch all registers known for this product once and print one value per lin
 	return cmd
 }
 
-// newVedirectStreamCmd returns the command to poll all registers continuously.
 func newVedirectStreamCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "stream DEVICE",
@@ -45,7 +43,6 @@ Registers that never change, such as the serial number, are only read once at th
 	return cmd
 }
 
-// vedirectRegisterConfig returns the config shared by fetchall and stream.
 func vedirectRegisterConfig(cmd *cobra.Command, name string) registerapi.VedirectConfig {
 	registers, _ := cmd.Flags().GetStringSlice("register")
 

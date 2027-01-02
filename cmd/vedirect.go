@@ -11,7 +11,6 @@ import (
 	"github.com/tarm/serial"
 )
 
-// newVedirectCmd returns the command to access VE.Direct devices.
 func newVedirectCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "vedirect",

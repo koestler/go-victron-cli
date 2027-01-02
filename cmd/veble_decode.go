@@ -18,8 +18,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newVebleDecodeCmd returns the command to decode the packets of the given devices.
-// It showcases how to use the library without registerapi.
 func newVebleDecodeCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "decode ADDRESS=KEY [ADDRESS=KEY...]",

@@ -14,7 +14,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newVebleFetchallCmd returns the command to fetch all registers once.
 func newVebleFetchallCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "fetchall ADDRESS=KEY",
@@ -30,7 +29,6 @@ func newVebleFetchallCmd() *cobra.Command {
 	return cmd
 }
 
-// newVebleStreamCmd returns the command to show the registers of the given devices continuously.
 func newVebleStreamCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "stream ADDRESS=KEY [ADDRESS=KEY...]",
@@ -52,7 +50,6 @@ func addTimeoutFlag(cmd *cobra.Command) {
 		"Longest time to wait for a packet that can be decoded.")
 }
 
-// vebleRegisterConfig returns the config shared by fetchall and stream. Recoverable errors are written to errW.
 func vebleRegisterConfig(cmd *cobra.Command, p addrkey.Pair, errW io.Writer) registerapi.BleConfig {
 	registers, _ := cmd.Flags().GetStringSlice("register")
 

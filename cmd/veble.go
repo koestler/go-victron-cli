@@ -13,7 +13,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newVebleCmd returns the command to access BLE devices.
 func newVebleCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "veble",

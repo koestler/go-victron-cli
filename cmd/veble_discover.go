@@ -13,7 +13,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newVebleDiscoverCmd returns the command to list the devices in range.
 func newVebleDiscoverCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "discover",
@@ -107,7 +106,6 @@ func discoverDevices(
 	}
 }
 
-// discoveredDevice is printed by veble discover.
 type discoveredDevice struct {
 	Time             time.Time
 	Address          string
