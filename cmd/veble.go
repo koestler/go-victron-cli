@@ -7,7 +7,6 @@ import (
 
 	"github.com/koestler/go-victron-cli/pkg/addrkey"
 	"github.com/koestler/go-victron-cli/pkg/goble"
-	"github.com/koestler/go-victron/veble"
 	"github.com/koestler/go-victron/veblemux"
 	"github.com/koestler/go-victron/velog"
 	"github.com/spf13/cobra"
@@ -44,38 +43,22 @@ func getLogger(cmd *cobra.Command) velog.Logger {
 	return velog.NoOpLogger{}
 }
 
-// scanOptions modifies how startScan feeds the advertisements.
-type scanOptions struct {
-	noDedup bool                      // disable the deduplication of the mux
-	handler func(veble.Advertisement) // if not nil, receives the raw advertisements of all devices instead of the mux
-}
-
 // errScanStopped is the cause if scanning ended without an error although nobody stopped it.
 var errScanStopped = errors.New("scanning stopped unexpectedly")
 
 // startScan creates a mux fed by a new bluetooth adapter. The returned stop func releases both.
 // ctx is cancelled with the scan error as cause if scanning stops by itself.
-func startScan(
-	cmd *cobra.Command,
-	opts scanOptions,
-) (ctx context.Context, mux *veblemux.Mux, stop func(), err error) {
+func startScan(cmd *cobra.Command) (ctx context.Context, mux *veblemux.Mux, stop func(), err error) {
 	debugLogger := getLogger(cmd)
 
 	muxConfig := veblemux.DefaultConfig()
 	muxConfig.DebugLogger = debugLogger
-	if opts.noDedup {
-		muxConfig.DeduplicationTimeout = 0
-	}
 	mux, err = veblemux.New(muxConfig)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("cannot create mux: %w", err)
 	}
 
-	handler := mux.Handle
-	if opts.handler != nil {
-		handler = opts.handler
-	}
-	adapter, err := goble.NewDefaultAdapter(handler, debugLogger)
+	adapter, err := goble.NewDefaultAdapter(mux.Handle, debugLogger)
 	if err != nil {
 		mux.Close()
 		return nil, nil, nil, fmt.Errorf("cannot create adapter: %w", err)

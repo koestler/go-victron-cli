@@ -7,7 +7,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/koestler/go-victron-cli/pkg/goble"
 	"github.com/koestler/go-victron/veble"
+	"github.com/koestler/go-victron/veblemux"
 	"github.com/koestler/go-victron/veconst"
 	"github.com/koestler/go-victron/velog"
 	"github.com/spf13/cobra"
@@ -36,21 +38,21 @@ func runVebleDiscover(cmd *cobra.Command, _ []string) error {
 	nonVictron, _ := cmd.Flags().GetBool("non-victron")
 	jsonOut, _ := cmd.Flags().GetBool("json")
 
-	opts := scanOptions{noDedup: duplicates}
+	var handler func(veble.Advertisement)
 	var advertisements <-chan veble.DedupAdvertisement
 	if nonVictron {
 		// the mux drops the data of non-Victron devices, so it is bypassed;
 		// the handler is called concurrently by go-ble; funnel everything into a single channel
 		ch := make(chan veble.DedupAdvertisement, 1024)
 		advertisements = ch
-		opts.handler = func(a veble.Advertisement) {
+		handler = func(a veble.Advertisement) {
 			select {
 			case ch <- veble.DedupAdvertisement{Advertisement: a}:
 			default: // drop when the output cannot keep up instead of blocking go-ble
 			}
 		}
 	}
-	ctx, mux, stop, err := startScan(cmd, opts)
+	ctx, mux, stop, err := startDiscoverScan(cmd, duplicates, handler)
 	if err != nil {
 		return err
 	}
@@ -66,6 +68,54 @@ func runVebleDiscover(cmd *cobra.Command, _ []string) error {
 	}
 
 	return discoverDevices(ctx, advertisements, os.Stdout, duplicates, jsonOut, getLogger(cmd))
+}
+
+// startDiscoverScan is like startScan but optionally disables the deduplication of the mux
+// and, if handler is not nil, feeds the raw advertisements of all devices to it instead of the mux.
+func startDiscoverScan(
+	cmd *cobra.Command,
+	noDedup bool,
+	handler func(veble.Advertisement),
+) (ctx context.Context, mux *veblemux.Mux, stop func(), err error) {
+	debugLogger := getLogger(cmd)
+
+	muxConfig := veblemux.DefaultConfig()
+	muxConfig.DebugLogger = debugLogger
+	if noDedup {
+		muxConfig.DeduplicationTimeout = 0
+	}
+	mux, err = veblemux.New(muxConfig)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("cannot create mux: %w", err)
+	}
+
+	if handler == nil {
+		handler = mux.Handle
+	}
+	adapter, err := goble.NewDefaultAdapter(handler, debugLogger)
+	if err != nil {
+		mux.Close()
+		return nil, nil, nil, fmt.Errorf("cannot create adapter: %w", err)
+	}
+
+	ctx, cancel := context.WithCancelCause(cmd.Context())
+	go func() {
+		select {
+		case <-adapter.Done():
+			if err := adapter.Err(); err != nil {
+				cancel(fmt.Errorf("scanning failed: %w", err))
+			} else {
+				cancel(errScanStopped)
+			}
+		case <-ctx.Done():
+		}
+	}()
+
+	return ctx, mux, func() {
+		cancel(nil)
+		adapter.Close()
+		mux.Close()
+	}, nil
 }
 
 // discoverDevices prints the devices sending the advertisements to w until ctx is done.

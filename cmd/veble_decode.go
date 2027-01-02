@@ -40,7 +40,7 @@ func runVebleDecode(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, mux, stop, err := startScan(cmd, scanOptions{})
+	ctx, mux, stop, err := startScan(cmd)
 	if err != nil {
 		return err
 	}

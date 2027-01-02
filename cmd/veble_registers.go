@@ -72,7 +72,7 @@ func runVebleFetchall(cmd *cobra.Command, args []string) error {
 	}
 	cfg := vebleRegisterConfig(cmd, pairs[0], os.Stderr)
 
-	ctx, mux, stop, err := startScan(cmd, scanOptions{})
+	ctx, mux, stop, err := startScan(cmd)
 	if err != nil {
 		return err
 	}
@@ -121,7 +121,7 @@ func runVebleStream(cmd *cobra.Command, args []string) error {
 		cfgs = append(cfgs, cfg)
 	}
 
-	ctx, mux, stop, err := startScan(cmd, scanOptions{})
+	ctx, mux, stop, err := startScan(cmd)
 	if err != nil {
 		return err
 	}
