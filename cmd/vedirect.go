@@ -16,9 +16,8 @@ func newVedirectCmd() *cobra.Command {
 		Use:   "vedirect",
 		Short: "Interact with Victron devices over VE.Direct.",
 		Long:  `Can list the connected VE.Direct to USB cables and read the registers of a Victron device connected to a serial port.`,
-		// makes unknown subcommands an error; without Run, cobra shows the help and exits with 0
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+		Args:  cobra.NoArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 
 	cmd.AddCommand(newVedirectDiscoverCmd())

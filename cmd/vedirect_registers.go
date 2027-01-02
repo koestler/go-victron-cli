@@ -56,26 +56,25 @@ func runVedirectFetchall(cmd *cobra.Command, args []string) error {
 	jsonOut, _ := cmd.Flags().GetBool("json")
 	name := args[0]
 
-	time0 := time.Now()
 	device, stop, err := openVedirectDevice(cmd, vedirectRegisterConfig(cmd, name), name)
 	if err != nil {
 		return err
 	}
 	defer stop()
 
-	time1 := time.Now()
+	time0 := time.Now()
 	values, err := device.FetchAll(cmd.Context())
 	if err != nil {
 		return fmt.Errorf("cannot fetch registers of %s: %w", name, err)
 	}
-	time2 := time.Now()
+	time1 := time.Now()
 
 	list := values.GetList()
 	for _, v := range list {
 		printRegister(os.Stdout, jsonOut, false, name, v)
 	}
-	_, _ = fmt.Fprintf(os.Stderr, "fetched %d registers, initialization took: %s, fetching took: %s\n",
-		len(list), time1.Sub(time0), time2.Sub(time1))
+	_, _ = fmt.Fprintf(os.Stderr, "fetched %d registers, fetching took: %s\n",
+		len(list), time1.Sub(time0))
 	return nil
 }
 

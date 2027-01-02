@@ -23,7 +23,6 @@ CAP_NET_RAW and CAP_NET_ADMIN capabilities and takes exclusive control of the ad
 On macOS, CoreBluetooth is used, which differs from Linux in two ways: the real MAC addresses are not exposed (devices are
 identified by a UUID instead), and the OS deduplicates / filters advertisements, so fewer duplicates are received and
 sometimes even a packet is missed.`,
-		// makes unknown subcommands an error; without Run, cobra shows the help and exits with 0
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
