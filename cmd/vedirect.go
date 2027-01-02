@@ -45,7 +45,7 @@ func vedirectConfig(cmd *cobra.Command) vedirect.Config {
 }
 
 func addIoLogFlag(cmd *cobra.Command) {
-	cmd.Flags().StringP("io-log", "i", "",
+	cmd.Flags().String("io-log", "",
 		"File to append an input/output log to. This is useful to create unit tests.")
 }
 
