@@ -119,7 +119,7 @@ func runVebleStream(cmd *cobra.Command, args []string) error {
 	for _, p := range pairs {
 		cfg := vebleRegisterConfig(cmd, p, os.Stderr)
 		cfg.OnConnect = func(pr veproduct.Product) {
-			printNowF(os.Stderr, "%s: connected to %s", p.Address, productName(pr))
+			printNowF(os.Stderr, "%s: connected to %s", p.Address, pr)
 		}
 		cfgs = append(cfgs, cfg)
 	}

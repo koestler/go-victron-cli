@@ -92,5 +92,5 @@ func identify(ctx context.Context, cfg vedirect.Config, device string) (product,
 		return "", "", fmt.Errorf("cannot get device id: %w", err)
 	}
 
-	return productName(veproduct.Product(deviceId)), version.String(), nil
+	return veproduct.Product(deviceId).String(), version.String(), nil
 }

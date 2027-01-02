@@ -132,7 +132,7 @@ func newDiscoveredDevice(a veble.Advertisement, logger velog.Logger) discoveredD
 		logger.Printf("no model in advertisement from %s: %s", a.Address, err)
 		return d
 	}
-	d.Model = productName(ef.Product)
+	d.Model = ef.Product.String()
 	d.RecordType = recordTypeName(ef.RecordType)
 	return d
 }

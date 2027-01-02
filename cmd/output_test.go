@@ -84,11 +84,6 @@ func TestPrintRegister(t *testing.T) {
 	}
 }
 
-func TestProductName(t *testing.T) {
-	assert.Equal(t, "SmartSolar MPPT 100|30", productName(testSolarCharger))
-	assert.Equal(t, "unknown (0xFFFF)", productName(0xffff))
-}
-
 func TestPrintCable(t *testing.T) {
 	var text, json output
 	for _, o := range []struct {

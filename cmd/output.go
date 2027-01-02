@@ -9,7 +9,6 @@ import (
 
 	"github.com/koestler/go-victron/registerapi"
 	"github.com/koestler/go-victron/veblerecord"
-	"github.com/koestler/go-victron/veproduct"
 )
 
 // printNowF writes a line to w that starts with the current time followed by the formatted message.
@@ -50,7 +49,12 @@ func printRegister(w io.Writer, jsonOut, textDevice bool, device string, v regis
 		return
 	}
 
-	j := registerJSON{Time: time.Now(), Device: device, Name: v.Name(), Value: v.GenericValue()}
+	j := registerJSON{
+		Time: time.Now(),
+		Device: device,
+		Name: v.Name(),
+		Value: v.GenericValue(),
+	}
 	switch v := v.(type) {
 	case registerapi.NumberRegisterValue:
 		j.Unit = v.Unit()
@@ -68,12 +72,4 @@ func registerPrinter(w io.Writer, jsonOut, textDevice bool, device string) regis
 	h.Enum = func(v registerapi.EnumRegisterValue) { printRegister(w, jsonOut, textDevice, device, v) }
 	h.FieldList = func(v registerapi.FieldListValue) { printRegister(w, jsonOut, textDevice, device, v) }
 	return h
-}
-
-// productName returns the name of the product, or its id if it is unknown to the library.
-func productName(p veproduct.Product) string {
-	if !p.Exists() {
-		return fmt.Sprintf("unknown (0x%X)", uint16(p))
-	}
-	return p.String()
 }
