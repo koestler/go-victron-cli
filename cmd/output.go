@@ -13,7 +13,7 @@ import (
 
 // printNowF writes a line to w that starts with the current time followed by the formatted message.
 func printNowF(w io.Writer, format string, args ...any) {
-	_, _ = fmt.Fprintf(w, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339Nano)}, args...)...)
+	_, _ = fmt.Fprintf(w, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, args...)...)
 }
 
 // printJSON writes v as a single json line to w.
