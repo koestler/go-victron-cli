@@ -50,16 +50,14 @@ func printRegister(w io.Writer, jsonOut, textDevice bool, device string, v regis
 	}
 
 	j := registerJSON{
-		Time: time.Now(),
+		Time:   time.Now(),
 		Device: device,
-		Name: v.Name(),
-		Value: v.GenericValue(),
+		Name:   v.Name(),
+		Value:  v.GenericValue(),
 	}
 	switch v := v.(type) {
 	case registerapi.NumberRegisterValue:
 		j.Unit = v.Unit()
-	case registerapi.FieldListValue:
-		j.Value = v.CommaString() // field lists do not implement a marshal function
 	}
 	printJSON(w, j)
 }

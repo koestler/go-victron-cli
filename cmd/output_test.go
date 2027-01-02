@@ -68,7 +68,7 @@ func TestPrintRegister(t *testing.T) {
 		{
 			"field list", inverter.FieldListValues["AlarmReason"],
 			"/dev/ttyUSB0 AlarmReason=" + inverter.FieldListValues["AlarmReason"].CommaString(),
-			`{"Device":"/dev/ttyUSB0","Name":"AlarmReason","Value":"` + inverter.FieldListValues["AlarmReason"].CommaString() + `"}`,
+			`{"Device":"/dev/ttyUSB0","Name":"AlarmReason","Value":["Low battery voltage","Overload"]}`,
 		},
 	}
 	assert.Contains(t, inverter.FieldListValues["AlarmReason"].CommaString(), ", ")
