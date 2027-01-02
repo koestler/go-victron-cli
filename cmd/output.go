@@ -49,17 +49,13 @@ func printRegister(w io.Writer, jsonOut, textDevice bool, device string, v regis
 		return
 	}
 
-	j := registerJSON{
+	printJSON(w, registerJSON{
 		Time:   time.Now(),
 		Device: device,
 		Name:   v.Name(),
 		Value:  v.GenericValue(),
-	}
-	switch v := v.(type) {
-	case registerapi.NumberRegisterValue:
-		j.Unit = v.Unit()
-	}
-	printJSON(w, j)
+		Unit:   v.Unit(),
+	})
 }
 
 // registerPrinter returns a handler that passes every received value to printRegister.
