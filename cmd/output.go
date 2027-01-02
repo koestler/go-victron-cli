@@ -12,12 +12,11 @@ import (
 )
 
 // printNowF writes a line to w that starts with the current time followed by the formatted message.
-// The line is written using a single Write call, so lines printed concurrently do not interleave.
 func printNowF(w io.Writer, format string, args ...any) {
 	_, _ = fmt.Fprintf(w, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339Nano)}, args...)...)
 }
 
-// printJSON writes v as a single json line to w using a single Write call.
+// printJSON writes v as a single json line to w.
 func printJSON(w io.Writer, v any) {
 	b, err := json.Marshal(v, veblerecord.JSONOptions)
 	if err != nil {
@@ -27,7 +26,6 @@ func printJSON(w io.Writer, v any) {
 	_, _ = w.Write(append(b, '\n'))
 }
 
-// registerJSON is the json format of a register value, identical for both transports.
 type registerJSON struct {
 	Time   time.Time
 	Device string // serial device or bluetooth address as given on the command line
@@ -38,7 +36,6 @@ type registerJSON struct {
 
 // printRegister writes a register value of the device as a single text or json line to w.
 // The text line only contains the device if textDevice is set, which is needed when several devices share the output.
-// The json line always contains it.
 func printRegister(w io.Writer, jsonOut, textDevice bool, device string, v registerapi.RegisterValue) {
 	if !jsonOut {
 		if textDevice {

@@ -12,21 +12,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// staticMux hands out a single advertisement.
-type staticMux struct{ a veble.Advertisement }
+// mockMux hands out a single advertisement.
+type mockMux struct{ a veble.Advertisement }
 
-func (m staticMux) Subscribe(string) (<-chan veble.DedupAdvertisement, func()) {
+func (m mockMux) Subscribe(string) (<-chan veble.DedupAdvertisement, func()) {
 	ch := make(chan veble.DedupAdvertisement, 1)
 	ch <- veble.DedupAdvertisement{Advertisement: m.a}
 	return ch, func() {}
 }
 
-func fetchTestValues(t *testing.T, product veproduct.Product, rt veconst.BleRecordType, record []byte) registerapi.RegisterValues {
+func fetchTestValues(
+	t *testing.T, product veproduct.Product, rt veconst.BleRecordType, record []byte,
+) registerapi.RegisterValues {
 	t.Helper()
 	cfg := registerapi.DefaultBleConfig()
 	cfg.Address = "aa"
 	cfg.EncryptionKey = testKey
-	device, err := registerapi.NewBle(cfg, staticMux{veble.Advertisement{
+	device, err := registerapi.NewBle(cfg, mockMux{veble.Advertisement{
 		Address: "aa", Name: "MPPT", ManufacturerData: instantReadout(t, product, rt, 1, record),
 	}})
 	require.NoError(t, err)
