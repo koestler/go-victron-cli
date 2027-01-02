@@ -14,12 +14,17 @@ func TestRegisterFilter(t *testing.T) {
 	all, err := veregister.GetBleRegisterListByRecordType(veconst.BleSolarCharger)
 	require.NoError(t, err)
 
+	var allNames []string
+	for _, r := range all.GetRegisters() {
+		allNames = append(allNames, r.Name())
+	}
+
 	tests := []struct {
 		name string
 		args []string
-		want []string // nil: all registers
+		want []string
 	}{
-		{"none", nil, nil},
+		{"none", nil, allNames},
 		{"one", []string{"-r", "PanelPower"}, []string{"PanelPower"}},
 		{"comma separated", []string{"-r", "PanelPower,State"}, []string{"PanelPower", "State"}},
 		{"repeated", []string{"-r", "PanelPower", "--register", "State"}, []string{"PanelPower", "State"}},
@@ -36,17 +41,13 @@ func TestRegisterFilter(t *testing.T) {
 			require.NoError(t, err)
 
 			filter := registerFilter(names)
-			got := []string{}
-			want := tt.want
+			var got []string
 			for _, r := range all.GetRegisters() {
 				if filter(r) {
 					got = append(got, r.Name())
 				}
-				if tt.want == nil {
-					want = append(want, r.Name())
-				}
 			}
-			assert.ElementsMatch(t, want, got)
+			assert.ElementsMatch(t, tt.want, got)
 		})
 	}
 }

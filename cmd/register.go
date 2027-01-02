@@ -14,7 +14,10 @@ func addRegisterFlag(cmd *cobra.Command) {
 
 // registerFilter returns a filter that accepts the registers with the given names, or all registers if there are none.
 func registerFilter(names []string) func(veregister.Register) bool {
+	if len(names) == 0 {
+		return func(veregister.Register) bool { return true }
+	}
 	return func(r veregister.Register) bool {
-		return len(names) == 0 || slices.Contains(names, r.Name())
+		return slices.Contains(names, r.Name())
 	}
 }
